@@ -171,7 +171,7 @@ fn fetch_profile(shared: &Shared) -> Task<Outcome<api::PlayerProfile>> {
     if name.is_empty() {
         return Task::none();
     }
-    Task::perform(api.profile(&name), |outcome| outcome)
+    Task::perform(api.profile(name), |outcome| outcome)
 }
 
 /// Charge les icônes une par une, plafonné à 12 visuels.
@@ -187,7 +187,7 @@ fn load_icon(state: &State, shared: &Shared, index: usize) -> Task<Message> {
         return load_icon_next(state, shared, index);
     };
     let api = shared.api.clone();
-    Task::perform(api.grayscale_icon(&url), move |bytes| Message::Icon {
+    Task::perform(api.grayscale_icon(url), move |bytes| Message::Icon {
         index,
         bytes,
     })
@@ -218,7 +218,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
 
     let header = row![
         ui::heading("HUB CENTRAL", p, scale),
-        Space::with_width(Length::Fixed(12.0)),
+        Space::new().width(Length::Fixed(12.0)),
         ui::tag(
             if online {
                 "SERVEURS OK"
@@ -230,9 +230,9 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             p,
             online,
         ),
-        iced::widget::horizontal_space(),
+        Space::new().width(Length::Fill),
         ui::dim(
-            &match (&state.updated_at, state.latency) {
+            match (&state.updated_at, state.latency) {
                 (Some(at), ms) => format!("sync {at} · {ms} ms"),
                 (None, _) if state.busy => "SYNCHRONISATION...".to_string(),
                 _ => "aucune synchronisation".to_string(),
@@ -240,7 +240,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             p,
             scale,
         ),
-        Space::with_width(Length::Fixed(8.0)),
+        Space::new().width(Length::Fixed(8.0)),
         button(text("RAFRAICHIR").size(10.0).font(theme::MONO_BOLD).color(p.fg()))
             .padding([5, 10])
             .style(theme::ghost(p))
@@ -248,7 +248,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
     ]
     .align_y(iced::Alignment::Center);
 
-    let mut body = column![header, Space::with_height(Length::Fixed(12.0))].spacing(0);
+    let mut body = column![header, Space::new().height(Length::Fixed(12.0))].spacing(0);
 
     if let Some(err) = &state.error {
         body = body.push(
@@ -264,30 +264,30 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             .width(Length::Fill)
             .style(theme::frame(p)),
         );
-        body = body.push(Space::with_height(Length::Fixed(10.0)));
+        body = body.push(Space::new().height(Length::Fixed(10.0)));
     }
 
     body = body.push(row![
         container(status_panel(state, p, scale))
             .width(Length::FillPortion(5))
             .height(Length::Fill),
-        Space::with_width(Length::Fixed(10.0)),
+        Space::new().width(Length::Fixed(10.0)),
         container(profile_panel(state, shared, p, scale))
             .width(Length::FillPortion(4))
             .height(Length::Fill),
-        Space::with_width(Length::Fixed(10.0)),
+        Space::new().width(Length::Fixed(10.0)),
         container(warmup_panel(p, scale))
             .width(Length::FillPortion(3))
             .height(Length::Fill),
     ]
     .height(Length::Fixed(190.0)));
 
-    body = body.push(Space::with_height(Length::Fixed(10.0)));
+    body = body.push(Space::new().height(Length::Fixed(10.0)));
     body = body.push(row![
         container(shop_panel(state, p, scale))
             .width(Length::FillPortion(7))
             .height(Length::Fill),
-        Space::with_width(Length::Fixed(10.0)),
+        Space::new().width(Length::Fixed(10.0)),
         container(news_panel(state, p, scale))
             .width(Length::FillPortion(5))
             .height(Length::Fill),
@@ -314,7 +314,7 @@ fn status_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mes
                     .size(10.0)
                     .font(theme::MONO)
                     .color(p.fg()),
-                iced::widget::horizontal_space(),
+                Space::new().width(Length::Fill),
                 ui::tag(component.status.as_str(), p, ok),
             ]
             .spacing(7)
@@ -334,12 +334,12 @@ fn status_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mes
                 p,
                 scale,
             ),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             list,
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             row![
                 ui::dim("ENDPOINT", p, scale),
-                iced::widget::horizontal_space(),
+                Space::new().width(Length::Fill),
                 text(format!("{} ms", state.latency))
                     .size(11.0)
                     .font(theme::MONO_BOLD)
@@ -375,17 +375,17 @@ fn profile_panel<'a>(
     ui::panel(
         column![
             ui::panel_header("JOUEUR", if demo { "DEMO" } else { "API" }, p, scale),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             text(name)
                 .size(16.0 * scale)
                 .font(theme::MONO_BOLD)
                 .color(p.fg()),
             ui::dim(
-                &format!("region {} · pseudo Epic", shared.settings.region),
+                format!("region {} · pseudo Epic", shared.settings.region),
                 p,
                 scale,
             ),
-            Space::with_height(Length::Fixed(12.0)),
+            Space::new().height(Length::Fixed(12.0)),
             row![
                 metric("K/D", kd, p, scale),
                 metric("VICTOIRES", wins, p, scale),
@@ -412,9 +412,9 @@ fn warmup_panel<'a>(p: Palette, scale: f32) -> Element<'a, Message> {
     ui::panel(
         column![
             ui::panel_header("SESSION", "WARM-UP", p, scale),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             ui::dim("Chronomètre, sensibilité, journal.", p, scale),
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             button(
                 text("> OUVRIR L'ENTRAINEMENT")
                     .size(10.0)
@@ -425,7 +425,7 @@ fn warmup_panel<'a>(p: Palette, scale: f32) -> Element<'a, Message> {
             .width(Length::Fill)
             .style(theme::ghost(p))
             .on_press(Message::Nav(Page::Training)),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             button(
                 text("> CONFIG FPS")
                     .size(10.0)
@@ -473,11 +473,19 @@ fn shop_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
         column![
             ui::panel_header(
                 "BOUTIQUE DU JOUR",
-                if demo { "DEMO / HORS-LIGNE" } else { "FORTNITE-API" },
+                if demo {
+                    "DEMO / HORS-LIGNE"
+                } else {
+                    state
+                        .shop
+                        .as_ref()
+                        .map(|shop| shop.date.as_str())
+                        .unwrap_or("FORTNITE-API")
+                },
                 p,
                 scale,
             ),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             grid,
         ],
         p,
@@ -513,13 +521,18 @@ fn tile<'a>(
                 .font(theme::MONO)
                 .color(p.fg())
                 .width(Length::Fill),
+            ui::dim(item.rarity.as_str(), p, 9.0),
             row![
-                text(format!("{} V", item.price))
-                    .size(9.5)
-                    .font(theme::MONO_BOLD)
-                    .color(p.fg()),
-                iced::widget::horizontal_space(),
-                ui::tag(item.rarity.as_str(), p, false),
+                text(if item.regular > item.price {
+                    format!("{} V (-{})", item.price, item.regular - item.price)
+                } else {
+                    format!("{} V", item.price)
+                })
+                .size(9.5)
+                .font(theme::MONO_BOLD)
+                .color(p.fg()),
+                Space::new().width(Length::Fill),
+                ui::tag(item.kind.as_str(), p, false),
             ]
             .align_y(iced::Alignment::Center),
         ]
@@ -554,9 +567,11 @@ fn news_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
                         .size(10.0)
                         .font(theme::MONO_BOLD)
                         .color(p.fg()),
+                    ui::tag(item.tag.as_str(), p, false),
                 ]
-                .spacing(6),
-                ui::dim(&item.body.replace(['\n', '\r'], " "), p, scale * 0.95),
+                .spacing(6)
+                .align_y(iced::Alignment::Center),
+                ui::dim(item.body.replace(['\n', '\r'], " "), p, scale * 0.95),
             ]
             .spacing(2),
         );
@@ -565,7 +580,7 @@ fn news_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
     ui::panel(
         column![
             ui::panel_header("CHANGELOG", "OFFICIEL", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             scrollable(list).height(Length::Fill),
         ],
         p,

@@ -61,6 +61,18 @@ pub fn mmss(total: u64) -> String {
     format!("{:02}:{:02}", total / 60, total % 60)
 }
 
+/// Exécute une opération bloquante (disque, SQLite) hors du runtime async :
+/// aucune I/O ne doit immobiliser un worker Tokio.
+pub async fn blocking<T, F>(work: F) -> Result<T, String>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| format!("tâche bloquante: {e}"))
+}
+
 /// Mémoire résidente du processus en Mo (Linux : `/proc/self/status`).
 pub fn resident_mb() -> u64 {
     #[cfg(target_os = "linux")]

@@ -18,7 +18,6 @@ pub struct State {
 #[derive(Debug, Clone)]
 pub enum Message {
     Clear,
-    Sample,
 }
 
 impl State {
@@ -40,7 +39,6 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                 .push(Level::System, "console vidée par l'opérateur");
             state.samples = 0;
         }
-        Message::Sample => state.sample(),
     }
     Task::none()
 }
@@ -48,10 +46,11 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
 pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a, Message> {
     let scale = shared.scale();
     let lines = shared.log.snapshot();
+    let line_count = lines.len();
 
     let header = row![
         ui::heading("LOGS & CONSOLE", p, scale),
-        iced::widget::horizontal_space(),
+        Space::new().width(Length::Fill),
         button(text("VIDER").size(10.0).font(theme::MONO_BOLD).color(p.fg()))
             .padding([5, 10])
             .style(theme::ghost(p))
@@ -63,10 +62,10 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
     if lines.is_empty() {
         log_column = log_column.push(ui::dim("aucune entrée", p, scale));
     }
-    for line in &lines {
+    for line in lines {
         log_column = log_column.push(
             row![
-                text(line.at.as_str())
+                text(line.at)
                     .size(10.0)
                     .font(theme::MONO)
                     .color(p.muted()),
@@ -78,7 +77,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
                     } else {
                         p.muted()
                     }),
-                text(line.text.as_str())
+                text(line.text)
                     .size(10.0)
                     .font(theme::MONO)
                     .color(p.fg()),
@@ -90,7 +89,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
     let metrics = row![
         metric("RAM PROCESSUS", format!("{} Mo", state.ram_mb), p, scale),
         metric("PIC RAM", format!("{} Mo", state.peak_mb), p, scale),
-        metric("ENTREES", format!("{}", lines.len()), p, scale),
+        metric("ENTREES", format!("{line_count}"), p, scale),
         metric("ECHANTILLONS", format!("{}", state.samples), p, scale),
         metric("VERSION", env!("CARGO_PKG_VERSION").to_string(), p, scale),
     ]
@@ -98,12 +97,12 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
 
     let body = column![
         header,
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         container(metrics)
             .padding(10)
             .width(Length::Fill)
             .style(theme::card(p)),
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         container(scrollable(log_column).height(Length::Fill).width(Length::Fill))
             .padding(10)
             .width(Length::Fill)

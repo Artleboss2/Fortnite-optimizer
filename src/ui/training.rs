@@ -213,16 +213,16 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
 
     column![
         ui::heading("CENTRE D'ENTRAINEMENT", p, scale),
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         row![
             container(timer_panel(state, p, scale)).width(Length::FillPortion(5)),
-            Space::with_width(Length::Fixed(10.0)),
+            Space::new().width(Length::Fixed(10.0)),
             container(sensitivity_panel(state, p, scale)).width(Length::FillPortion(7)),
         ],
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         row![
             container(maps_panel(state, p, scale)).width(Length::FillPortion(7)),
-            Space::with_width(Length::Fixed(10.0)),
+            Space::new().width(Length::Fixed(10.0)),
             container(journal_panel(state, shared, p, scale)).width(Length::FillPortion(5)),
         ]
         .height(Length::Fill),
@@ -253,7 +253,7 @@ fn timer_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
     ui::panel(
         column![
             ui::panel_header("TIMER WARM-UP", if state.running { "EN COURS" } else { "ARRET" }, p, scale),
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             text(crate::core::mmss(state.remaining))
                 .size(52.0 * scale)
                 .font(theme::MONO_BOLD)
@@ -269,9 +269,9 @@ fn timer_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
             .size(11.0)
             .font(theme::MONO)
             .color(p.muted()),
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             presets,
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             row![
                 button(text("DEMARRER").size(10.0).font(theme::MONO_BOLD).color(p.fg()))
                     .padding([6, 10])
@@ -287,7 +287,7 @@ fn timer_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
                     .on_press(Message::Reset),
             ]
             .spacing(6),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             ui::dim(
                 "Le rafraîchissement n'existe que pendant le décompte (0 % CPU au repos).",
                 p,
@@ -328,9 +328,9 @@ fn sensitivity_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a
     ui::panel(
         column![
             ui::panel_header("CONVERTISSEUR DE SENSIBILITE", "APPROXIMATION", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             sources,
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             row![
                 column![
                     ui::dim("SENSIBILITE SOURCE", p, scale * 0.9),
@@ -356,14 +356,14 @@ fn sensitivity_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a
                 .spacing(3),
             ]
             .spacing(10),
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             row![
                 stat("eDPI", format!("{edpi:.0}"), p, scale),
                 stat("SENSI FORTNITE", format!("{fortnite:.3}"), p, scale),
                 stat("360°", format!("{cm360:.1} cm"), p, scale),
             ]
             .spacing(24),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             ui::dim(
                 "Constantes de yaw connues (Valorant 0.07 / CS2-Apex 0.022 / Fortnite 0.555).",
                 p,
@@ -427,16 +427,16 @@ fn maps_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
                             .size(10.5)
                             .font(theme::MONO_BOLD)
                             .color(p.fg()),
-                        ui::dim(note, p, scale * 0.9),
+                        ui::dim(*note, p, scale * 0.9),
                         text(*code)
                             .size(10.0)
                             .font(theme::MONO)
                             .color(p.muted()),
                     ]
                     .spacing(2),
-                    iced::widget::horizontal_space(),
-                    ui::tag(category, p, false),
-                    Space::with_width(Length::Fixed(6.0)),
+                    Space::new().width(Length::Fill),
+                    ui::tag(*category, p, false),
+                    Space::new().width(Length::Fixed(6.0)),
                     button(
                         text(if state.copied == Some(*code) {
                             "[COPIÉ]"
@@ -462,11 +462,11 @@ fn maps_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
     ui::panel(
         column![
             ui::panel_header("MAPS CREATIVES", "CATALOGUE", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             filters,
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             scrollable(list).height(Length::Fixed(230.0)),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             ui::dim(
                 "Codes de démonstration : vérifier chaque code en jeu avant usage.",
                 p,
@@ -492,7 +492,7 @@ fn journal_panel<'a>(
                 p,
                 scale
             ),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             container(
                 text_editor(&state.journal)
                     .on_action(Message::Journal)

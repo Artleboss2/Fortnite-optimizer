@@ -9,17 +9,17 @@ use iced::{
     Background, Border, Color, Font, Shadow, Theme,
 };
 
-/// Police principale embarquée (`assets/fonts/allo.ttf`).
+/// Police principale embarquée : Allo (`assets/fonts/allo.ttf`).
 pub const MONO: Font = Font {
-    family: Family::Name("IBM Plex Mono"),
+    family: Family::Name("Allo"),
     weight: Weight::Normal,
     stretch: Stretch::Normal,
     style: FontStyle::Normal,
 };
 
-/// Même police, graisse renforcée pour les titres.
+/// Allo SemiBold (`assets/fonts/allo-semibold.ttf`), pour les titres.
 pub const MONO_BOLD: Font = Font {
-    family: Family::Name("IBM Plex Mono"),
+    family: Family::Name("Allo"),
     weight: Weight::Semibold,
     stretch: Stretch::Normal,
     style: FontStyle::Normal,
@@ -207,11 +207,6 @@ pub fn ghost(p: Palette) -> impl Fn(&Theme, button::Status) -> button::Style + C
         }
         _ => button_style(None, p.fg(), p.border()),
     }
-}
-
-/// Bouton désactivé (gris de structure).
-pub fn disabled(p: Palette) -> impl Fn(&Theme, button::Status) -> button::Style + Copy {
-    move |_, _| button_style(None, p.muted(), p.border())
 }
 
 /// Bouton de la barre latérale (icône seule, 80px de large).

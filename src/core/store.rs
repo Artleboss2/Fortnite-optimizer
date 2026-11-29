@@ -5,14 +5,13 @@
 //! courtes et appelées depuis `spawn_blocking` : aucune I/O disque sur le
 //! thread de rendu.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 use rusqlite::{params, Connection};
 
 pub struct Store {
     conn: Mutex<Connection>,
-    pub path: PathBuf,
 }
 
 impl Store {
@@ -42,7 +41,6 @@ impl Store {
         )?;
         Ok(Self {
             conn: Mutex::new(conn),
-            path: path.to_path_buf(),
         })
     }
 
@@ -55,7 +53,6 @@ impl Store {
         )?;
         Ok(Self {
             conn: Mutex::new(conn),
-            path: PathBuf::from(":memory:"),
         })
     }
 

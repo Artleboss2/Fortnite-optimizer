@@ -13,15 +13,12 @@ pub const REPO: &str = "Artleboss2/Fortnite-optimizer";
 pub struct Release {
     pub tag: String,
     pub url: String,
-    pub notes: String,
 }
 
 #[derive(Deserialize)]
 struct GithubRelease {
     tag_name: String,
     html_url: String,
-    #[serde(default)]
-    body: String,
 }
 
 /// Renvoie `Some(release)` si une version plus récente que `current` existe.
@@ -47,7 +44,6 @@ pub async fn check(current: &str) -> Result<Option<Release>, String> {
         Ok(Some(Release {
             tag: release.tag_name,
             url: release.html_url,
-            notes: release.body.chars().take(600).collect(),
         }))
     } else {
         Ok(None)

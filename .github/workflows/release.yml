@@ -23,7 +23,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
-            libxi-dev libxcursor-dev libxrandr-dev libvulkan-dev dpkg
+            libxi-dev libxcursor-dev libxrandr-dev libvulkan-dev dpkg \
+            squashfs-tools file
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -31,12 +32,14 @@ jobs:
       - name: Compilation release
         run: cargo build --release --locked
 
-      - name: Paquets Linux (.deb / AppImage)
-        continue-on-error: true
-        run: |
-          cargo install cargo-packager --locked
-          cargo packager --release --formats deb
-          cargo packager --release --formats appimage
+      - name: cargo-packager
+        run: cargo install cargo-packager --locked
+
+      - name: Paquet Debian (.deb)
+        run: cargo packager --release --formats deb
+
+      - name: Paquet AppImage
+        run: bash scripts/build-appimage.sh
 
       - name: Rassembler les artefacts
         run: |
@@ -45,6 +48,7 @@ jobs:
           ls -lh dist
 
       - name: Publier la release
+        if: always()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0
@@ -69,11 +73,11 @@ jobs:
       - name: Compilation release
         run: cargo build --release --locked
 
+      - name: cargo-packager
+        run: cargo install cargo-packager --locked
+
       - name: Installeur NSIS
-        continue-on-error: true
-        run: |
-          cargo install cargo-packager --locked
-          cargo packager --release --formats nsis
+        run: cargo packager --release --formats nsis
 
       - name: Rassembler les artefacts
         shell: pwsh
@@ -83,6 +87,7 @@ jobs:
           Get-ChildItem dist
 
       - name: Publier la release
+        if: always()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0

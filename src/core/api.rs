@@ -96,7 +96,7 @@ impl ApiClient {
     }
 
     /// Statut des services Epic (endpoint public, sans clé).
-    pub async fn status(&self) -> Outcome<ServerStatus> {
+    pub async fn status(self) -> Outcome<ServerStatus> {
         let started = Instant::now();
         let url = format!("{EPIC_STATUS}/status.json");
         let result = self.get_json::<StatusEnvelope>(&url, false).await;
@@ -106,7 +106,6 @@ impl ApiClient {
                 ServerStatus {
                     indicator: env.status.indicator,
                     summary: env.status.description,
-                    components: Vec::new(),
                 },
                 ms,
             ),
@@ -115,7 +114,7 @@ impl ApiClient {
     }
 
     /// Composants détaillés (Fortnite, Epic Online Services, ...).
-    pub async fn components(&self) -> Outcome<Vec<Component>> {
+    pub async fn components(self) -> Outcome<Vec<Component>> {
         let started = Instant::now();
         let url = format!("{EPIC_STATUS}/components.json");
         let result = self.get_json::<ComponentEnvelope>(&url, false).await;
@@ -125,8 +124,9 @@ impl ApiClient {
                 let items: Vec<Component> = env
                     .components
                     .into_iter()
-                    .filter(|c| c.group.unwrap_or_default() == false)
+                    .filter(|c| !c.group.unwrap_or(false))
                     .take(12)
+                    .map(Component::from)
                     .collect();
                 Outcome::ok(items, ms)
             }
@@ -135,7 +135,7 @@ impl ApiClient {
     }
 
     /// Boutique du jour, convertie en modèle d'UI.
-    pub async fn shop(&self) -> Outcome<Shop> {
+    pub async fn shop(self) -> Outcome<Shop> {
         let started = Instant::now();
         let url = format!("{FORTNITE_API}/v2/shop?language=fr");
         let result = self.get_json::<ShopEnvelope>(&url, true).await;
@@ -150,7 +150,7 @@ impl ApiClient {
     }
 
     /// Statistiques BR d'un pseudo Epic.
-    pub async fn profile(&self, name: &str) -> Outcome<PlayerProfile> {
+    pub async fn profile(self, name: String) -> Outcome<PlayerProfile> {
         let started = Instant::now();
         let encoded: String = name
             .trim()
@@ -178,7 +178,7 @@ impl ApiClient {
     }
 
     /// Actus / notes de patch officielles.
-    pub async fn news(&self) -> Outcome<Vec<NewsItem>> {
+    pub async fn news(self) -> Outcome<Vec<NewsItem>> {
         let started = Instant::now();
         let url = format!("{FORTNITE_API}/v2/news/br?language=fr");
         let result = self.get_json::<NewsEnvelope>(&url, true).await;
@@ -213,10 +213,10 @@ impl ApiClient {
     ///
     /// Le décodage + redimensionnement est fait hors du thread UI
     /// (`spawn_blocking`) pour ne jamais bloquer le rendu.
-    pub async fn grayscale_icon(&self, url: &str) -> Result<Vec<u8>, String> {
+    pub async fn grayscale_icon(self, url: String) -> Result<Vec<u8>, String> {
         let bytes = self
             .http
-            .get(url)
+            .get(url.as_str())
             .send()
             .await
             .map_err(|e| format!("icône: {e}"))?
@@ -249,7 +249,6 @@ impl ApiClient {
 pub struct ServerStatus {
     pub indicator: String,
     pub summary: String,
-    pub components: Vec<Component>,
 }
 
 impl ServerStatus {

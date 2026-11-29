@@ -105,6 +105,7 @@ pub enum Message {
     ResetQuests,
     Notes(text_editor::Action),
     NotesSaved,
+    QuestsSaved,
     Key(char),
     KeyClear,
     KeyBackspace,
@@ -150,6 +151,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             state.notes_saved = true;
             Task::none()
         }
+        Message::QuestsSaved => Task::none(),
         Message::Key(ch) => {
             if state.keypad.len() < 24 {
                 state.keypad.push(ch);
@@ -207,9 +209,8 @@ fn save_quests(state: &State, shared: &Shared) -> Task<Message> {
         async move {
             let _ = tokio::task::spawn_blocking(move || store.kv_set("quests", &raw)).await;
         },
-        |_| Message::Level(String::new()),
+        |_| Message::QuestsSaved,
     )
-    .map(|_| Message::KeyClear)
 }
 
 // ---------------------------------------------------------------------------
@@ -221,17 +222,17 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
 
     column![
         ui::heading("BOITE A OUTILS & CARTE", p, scale),
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         row![
             container(map_panel(state, p, scale)).width(Length::FillPortion(7)),
-            Space::with_width(Length::Fixed(10.0)),
+            Space::new().width(Length::Fixed(10.0)),
             container(quest_panel(state, p, scale)).width(Length::FillPortion(5)),
         ]
         .height(Length::Fixed(330.0)),
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         row![
             container(xp_panel(state, p, scale)).width(Length::FillPortion(5)),
-            Space::with_width(Length::Fixed(10.0)),
+            Space::new().width(Length::Fixed(10.0)),
             container(notes_panel(state, p, scale)).width(Length::FillPortion(7)),
         ]
         .height(Length::Fill),
@@ -249,35 +250,37 @@ fn map_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messag
     .width(Length::Fill)
     .height(Length::Fixed(220.0));
 
-    let mut legend = row![].spacing(4);
-    for (index, marker) in state.markers.iter().enumerate().take(8) {
-        legend = legend.push(
-            button(
-                text(format!(
-                    "{} {}",
-                    if marker.enabled { "■" } else { "□" },
-                    marker.name
-                ))
-                .size(8.5)
-                .font(theme::MONO)
-                .color(if marker.enabled { p.bg() } else { p.muted() }),
-            )
-            .padding([3, 6])
-            .style(theme::nav(p, marker.enabled))
-            .on_press(Message::ToggleMarker(index)),
-        );
+    let mut legend = column![].spacing(3);
+    for chunk in state.markers.iter().enumerate().take(8).collect::<Vec<_>>().chunks(4) {
+        let mut line = row![].spacing(4);
+        for (index, marker) in chunk {
+            line = line.push(
+                button(
+                    text(format!(
+                        "{} {} · {}",
+                        if marker.enabled { "■" } else { "□" },
+                        marker.name,
+                        marker.kind
+                    ))
+                    .size(8.5)
+                    .font(theme::MONO)
+                    .color(if marker.enabled { p.bg() } else { p.muted() }),
+                )
+                .padding([3, 6])
+                .style(theme::nav(p, marker.enabled))
+                .on_press(Message::ToggleMarker(*index)),
+            );
+        }
+        legend = legend.push(line);
     }
 
     ui::panel(
         column![
             ui::panel_header("CARTE TACTIQUE", "BLUEPRINT", p, scale),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             blueprint,
-            Space::with_height(Length::Fixed(6.0)),
-            scrollable(legend).direction(scrollable::Direction::Horizontal(
-                scrollable::Scrollbar::default(),
-                scrollable::Scrollbar::default()
-            )),
+            Space::new().height(Length::Fixed(6.0)),
+            legend,
         ],
         p,
     )
@@ -303,7 +306,7 @@ impl canvas::Program<Message> for Blueprint<'_> {
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
         let stroke = canvas::Stroke {
-            color: self.muted,
+            style: canvas::Style::Solid(self.muted),
             width: 1.0,
             ..canvas::Stroke::default()
         };
@@ -358,7 +361,7 @@ impl canvas::Program<Message> for Blueprint<'_> {
         frame.stroke(
             &path,
             canvas::Stroke {
-                color: self.fg,
+                style: canvas::Style::Solid(self.fg),
                 width: 1.0,
                 ..canvas::Stroke::default()
             },
@@ -402,24 +405,24 @@ fn quest_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
     ui::panel(
         column![
             ui::panel_header("QUETES & DEFIS", "SUIVI", p, scale),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             row![
                 text(theme::ascii_bar(done as f32 / total as f32, 20))
                     .size(11.0)
                     .font(theme::MONO)
                     .color(p.fg()),
-                iced::widget::horizontal_space(),
+                Space::new().width(Length::Fill),
                 text(format!("{percent} %"))
                     .size(14.0 * scale)
                     .font(theme::MONO_BOLD)
                     .color(p.fg()),
             ]
             .align_y(iced::Alignment::Center),
-            Space::with_height(Length::Fixed(4.0)),
-            ui::dim(&format!("{done} / {total} terminées"), p, scale * 0.9),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(4.0)),
+            ui::dim(format!("{done} / {total} terminées"), p, scale * 0.9),
+            Space::new().height(Length::Fixed(6.0)),
             scrollable(list).height(Length::Fixed(210.0)),
-            Space::with_height(Length::Fixed(4.0)),
+            Space::new().height(Length::Fixed(4.0)),
             button(text("REINITIALISER").size(9.5).font(theme::MONO).color(p.fg()))
                 .padding([3, 8])
                 .style(theme::ghost(p))
@@ -477,7 +480,7 @@ fn xp_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message
     ui::panel(
         column![
             ui::panel_header("CALCULATEUR XP", "ESTIMATION", p, scale),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             container(
                 text(format!(
                     "{:>12}",
@@ -494,22 +497,22 @@ fn xp_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message
             .padding(6)
             .width(Length::Fill)
             .style(theme::frame(p)),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             pad,
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             row![
                 small_field("NIVEAU", &state.level, Message::Level, p, scale),
                 small_field("XP ACTUEL", &state.xp, Message::Xp, p, scale),
                 small_field("OBJECTIF", &state.target, Message::Target, p, scale),
             ]
             .spacing(6),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             text(format!("~{needed:.0} XP restants"))
                 .size(13.0 * scale)
                 .font(theme::MONO_BOLD)
                 .color(p.fg()),
             ui::dim(
-                &format!("base {LEVEL_XP:.0} XP / niveau (estimation)"),
+                format!("base {LEVEL_XP:.0} XP / niveau (estimation)"),
                 p,
                 scale * 0.85,
             ),
@@ -548,7 +551,7 @@ fn notes_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
                 p,
                 scale
             ),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             container(
                 text_editor(&state.notes)
                     .on_action(Message::Notes)

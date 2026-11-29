@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Installeur MSI FORT_CORE (WiX Toolset 3.x, via cargo-wix).
+
+    cargo install cargo-wix
+    cargo wix --nocapture
+
+  Variables fournies par cargo-wix :
+    $(var.CargoTargetBinDir)  répertoire du binaire
+    $(var.CargoTargetDir)     répertoire target
+  Remplace l'installeur NSIS si l'entreprise impose le format MSI.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <Product
+        Id="*"
+        Name="FORT_CORE"
+        UpgradeCode="6C1C0C1E-7C3F-4E3B-9F1A-2B4F5E7D8A90"
+        Manufacturer="Artleboss2"
+        Language="1036"
+        Codepage="1252"
+        Version="1.0.0">
+
+        <Package
+            Id="*"
+            Keywords="Installer,Fortnite,Optimizer"
+            Description="FORT_CORE - poste de commandement Fortnite"
+            Manufacturer="Artleboss2"
+            InstallerVersion="500"
+            Languages="1036"
+            Compressed="yes"
+            InstallScope="perMachine"
+            Platform="x64" />
+
+        <MajorUpgrade
+            DowngradeErrorMessage="Une version plus récente de FORT_CORE est déjà installée."
+            AllowSameVersionUpgrades="yes" />
+
+        <MediaTemplate EmbedCab="yes" />
+
+        <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+        <Property Id="ARPHELPLINK" Value="https://github.com/Artleboss2/Fortnite-optimizer" />
+        <Property Id="ARPNOREPAIR" Value="1" />
+
+        <Icon Id="ProductIcon" SourceFile="assets\icons\app_icon.ico" />
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="ProgramFiles64Folder">
+                <Directory Id="APPLICATIONFOLDER" Name="FORT_CORE">
+                    <Component Id="ApplicationFiles" Guid="*">
+                        <File
+                            Id="ApplicationExe"
+                            Name="fort_core.exe"
+                            DiskId="1"
+                            Source="$(var.CargoTargetBinDir)\fort_core.exe"
+                            KeyPath="yes">
+                            <Shortcut
+                                Id="DesktopShortcut"
+                                Directory="DesktopFolder"
+                                Name="FORT_CORE"
+                                WorkingDirectory="APPLICATIONFOLDER"
+                                Description="Poste de commandement Fortnite"
+                                Advertise="yes" />
+                            <Shortcut
+                                Id="StartMenuShortcut"
+                                Directory="ProgramMenuFolder"
+                                Name="FORT_CORE"
+                                WorkingDirectory="APPLICATIONFOLDER"
+                                Description="Poste de commandement Fortnite"
+                                Advertise="yes" />
+                        </File>
+                    </Component>
+                    <Component Id="ApplicationRegistry" Guid="*">
+                        <RegistryKey Root="HKLM" Key="Software\Artleboss2\FORT_CORE">
+                            <RegistryValue Type="string" Name="InstallPath" Value="[APPLICATIONFOLDER]" KeyPath="yes" />
+                        </RegistryKey>
+                    </Component>
+                </Directory>
+            </Directory>
+            <Directory Id="DesktopFolder" />
+            <Directory Id="ProgramMenuFolder" />
+        </Directory>
+
+        <Feature Id="MainFeature" Title="FORT_CORE" Level="1">
+            <ComponentRef Id="ApplicationFiles" />
+            <ComponentRef Id="ApplicationRegistry" />
+        </Feature>
+    </Product>
+</Wix>

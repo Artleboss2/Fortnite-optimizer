@@ -105,7 +105,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             shared
                 .note(crate::core::log::Level::Net, format!("recherche joueur {name}"));
             let api = shared.api.clone();
-            Task::perform(api.profile(&name), Message::Profile)
+            Task::perform(api.profile(name), Message::Profile)
         }
         Message::Profile(outcome) => {
             state.busy = false;
@@ -159,7 +159,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             }
             state.compare_error = None;
             let api = shared.api.clone();
-            Task::perform(api.profile(&name), Message::Compared)
+            Task::perform(api.profile(name), Message::Compared)
         }
         Message::Compared(outcome) => {
             match outcome.result {
@@ -205,9 +205,9 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             .padding([6, 10])
             .style(theme::solid(p))
             .on_press(Message::Search),
-        Space::with_width(Length::Fixed(8.0)),
+        Space::new().width(Length::Fixed(8.0)),
         ui::dim(
-            &if state.busy {
+            if state.busy {
                 "[CHARGEMENT]".to_string()
             } else if !state.latency_ms_placeholder() {
                 format!("{} ms", state.latency)
@@ -217,7 +217,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             p,
             scale,
         ),
-        iced::widget::horizontal_space(),
+        Space::new().width(Length::Fill),
         button(text("CONFIGURER").size(10.0).font(theme::MONO).color(p.fg()))
             .padding([6, 10])
             .style(theme::ghost(p))
@@ -239,11 +239,11 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
 
     column![
         ui::heading("FORTNITE TRACKER HUB", p, scale),
-        Space::with_height(Length::Fixed(8.0)),
+        Space::new().height(Length::Fixed(8.0)),
         search,
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         tabs,
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         scrollable(content).height(Length::Fill),
     ]
     .into()
@@ -288,13 +288,13 @@ fn stats_tab<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messag
                 p,
                 scale
             ),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             text(profile.name.as_str())
                 .size(18.0 * scale)
                 .font(theme::MONO_BOLD)
                 .color(p.fg()),
             ui::dim(
-                &format!(
+                format!(
                     "niveau {} · {} parties",
                     profile.level.unwrap_or(0),
                     overall.matches
@@ -302,7 +302,7 @@ fn stats_tab<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messag
                 p,
                 scale,
             ),
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             ui::bar_row(
                 "K/D GLOBAL",
                 (overall.kd as f32 / 3.0).min(1.0),
@@ -321,7 +321,7 @@ fn stats_tab<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messag
                 format!("{:.2}", overall.kills_per_match),
                 p
             ),
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             row![
                 pair("KILLS", format!("{}", overall.kills), p, scale),
                 pair("VICTOIRES", format!("{}", overall.wins), p, scale),
@@ -336,20 +336,20 @@ fn stats_tab<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messag
     let right = ui::panel(
         column![
             ui::panel_header("PAR MODE", "AGREGATS", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             table_header(p),
             mode_row("SOLO", &profile.solo, p),
             mode_row("DUO", &profile.duo, p),
             mode_row("SQUAD", &profile.squad, p),
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             ui::dim(
                 "Les totaux proviennent de l'API publique (agrégats, pas de liste de matchs).",
                 p,
                 scale * 0.9,
             ),
-            Space::with_height(Length::Fixed(12.0)),
+            Space::new().height(Length::Fixed(12.0)),
             ui::panel_header("PROGRESSION SAISON", "PROJECTION", p, scale),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             chart(state, p, scale),
         ],
         p,
@@ -358,10 +358,10 @@ fn stats_tab<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messag
     column![
         row![
             container(left).width(Length::FillPortion(5)),
-            Space::with_width(Length::Fixed(10.0)),
+            Space::new().width(Length::Fixed(10.0)),
             container(right).width(Length::FillPortion(7)),
         ],
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         playtime_panel(state, profile, p, scale),
     ]
     .into()
@@ -371,7 +371,7 @@ fn empty_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
     ui::panel(
         column![
             ui::panel_header("AUCUN PROFIL", "—", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             ui::dim(
                 "Saisir un pseudo Epic puis lancer la recherche.",
                 p,
@@ -537,7 +537,7 @@ impl canvas::Program<Message> for SeasonChart {
             frame.stroke(
                 &path,
                 canvas::Stroke {
-                    color: self.muted,
+                    style: canvas::Style::Solid(self.muted),
                     width: 1.0,
                     ..canvas::Stroke::default()
                 },
@@ -561,7 +561,7 @@ impl canvas::Program<Message> for SeasonChart {
         frame.stroke(
             &line,
             canvas::Stroke {
-                color: self.fg,
+                style: canvas::Style::Solid(self.fg),
                 width: 1.0,
                 ..canvas::Stroke::default()
             },
@@ -596,13 +596,13 @@ fn playtime_panel<'a>(
         row![
             column![
                 ui::panel_header("TEMPS DE JEU", "COMPTEUR", p, scale),
-                Space::with_height(Length::Fixed(6.0)),
+                Space::new().height(Length::Fixed(6.0)),
                 text(format!("{hours:04}:{minutes:02}"))
                     .size(24.0 * scale)
                     .font(theme::MONO_BOLD)
                     .color(p.fg()),
                 ui::dim(
-                    &format!(
+                    format!(
                         "{:.0} h API + {:.1} h manuelles",
                         profile.hours(),
                         manual
@@ -611,7 +611,7 @@ fn playtime_panel<'a>(
                     scale * 0.9
                 ),
             ],
-            iced::widget::horizontal_space(),
+            Space::new().width(Length::Fill),
             column![
                 ui::dim("AJOUT MANUEL (H)", p, scale * 0.9),
                 text_input("0", &state.manual_hours)
@@ -686,9 +686,9 @@ fn history_tab<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
     ui::panel(
         column![
             ui::panel_header("HISTORIQUE", "AGREGATS PAR MODE", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             list,
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             ui::dim(
                 "L'API publique expose des agrégats par mode, pas les matchs un par un.",
                 p,
@@ -727,8 +727,8 @@ fn weapons_tab<'a>(p: Palette, scale: f32) -> Element<'a, Message> {
                             .font(theme::MONO_BOLD)
                             .color(p.fg())
                             .width(Length::Fixed(160.0)),
-                        ui::tag(category, p, false),
-                        iced::widget::horizontal_space(),
+                        ui::tag(*category, p, false),
+                        Space::new().width(Length::Fill),
                         text(format!("{:.0} %", score * 100.0))
                             .size(10.5)
                             .font(theme::MONO_BOLD)
@@ -740,7 +740,7 @@ fn weapons_tab<'a>(p: Palette, scale: f32) -> Element<'a, Message> {
                         .size(10.5)
                         .font(theme::MONO)
                         .color(p.fg()),
-                    ui::dim(note, p, scale * 0.9),
+                    ui::dim(*note, p, scale * 0.9),
                 ]
                 .spacing(2),
             )
@@ -753,9 +753,9 @@ fn weapons_tab<'a>(p: Palette, scale: f32) -> Element<'a, Message> {
     ui::panel(
         column![
             ui::panel_header("STATISTIQUES PAR ARME", "REFERENTIEL LOCAL", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             list,
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             ui::dim(
                 "Scores d'efficacité issus du référentiel local, pas de l'API.",
                 p,
@@ -812,7 +812,7 @@ fn compare_tab<'a>(
         .spacing(12),
         _ => row![
             ui::dim(
-                &format!(
+                format!(
                     "Charger un profil principal{} puis un second pour comparer.",
                     if shared.settings.epic_name.is_empty() {
                         ""
@@ -829,9 +829,9 @@ fn compare_tab<'a>(
     ui::panel(
         column![
             ui::panel_header("COMPARATEUR", "1 VS 1", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             header,
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             body,
         ],
         p,
@@ -850,7 +850,7 @@ fn compare_column<'a>(
             .size(14.0 * scale)
             .font(theme::MONO_BOLD)
             .color(p.fg()),
-        Space::with_height(Length::Fixed(6.0)),
+        Space::new().height(Length::Fixed(6.0)),
     ]
     .spacing(3);
 
@@ -887,7 +887,7 @@ fn compare_column<'a>(
                             theme::MONO
                         })
                         .color(style_color),
-                    iced::widget::horizontal_space(),
+                    Space::new().width(Length::Fill),
                     ui::tag(
                         if better {
                             "MEILLEUR"

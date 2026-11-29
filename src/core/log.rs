@@ -72,14 +72,6 @@ impl Log {
             .unwrap_or_default()
     }
 
-    pub fn len(&self) -> usize {
-        self.lines.lock().map(|l| l.len()).unwrap_or(0)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     pub fn clear(&self) {
         if let Ok(mut l) = self.lines.lock() {
             l.clear();

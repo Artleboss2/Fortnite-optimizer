@@ -38,7 +38,8 @@ impl Default for State {
     }
 }
 
-struct Snapshot {
+#[derive(Debug, Clone)]
+pub struct Snapshot {
     path: PathBuf,
     raw: String,
     backups: Vec<BackupRow>,
@@ -78,10 +79,11 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     })
                     .await
                 },
-                Message::Loaded,
+                |result| Message::Loaded(result.and_then(|inner| inner)),
             )
         }
-        Message::Loaded(result) => match result {
+        Message::Loaded(result) => {
+            match result {
             Ok(snapshot) => {
                 shared.note(
                     Level::System,
@@ -100,7 +102,9 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                 shared.note(Level::Error, err.clone());
                 state.status = Some((false, err));
             }
-            },
+            }
+            Task::none()
+        }
         Message::Backup => {
             let Some(raw) = state.raw.clone() else {
                 state.status = Some((false, "charger l'INI avant toute sauvegarde".into()));
@@ -120,7 +124,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     })
                     .await
                 },
-                Message::Backed,
+                |result| Message::Backed(result.and_then(|inner| inner)),
             )
         }
         Message::Backed(result) => {
@@ -134,7 +138,6 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     state.status = Some((false, err));
                 }
             }
-            Message::Load;
             Task::perform(async { Message::Load }, |msg| msg)
         }
         Message::Select(id) => {
@@ -154,7 +157,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     })
                     .await
                 },
-                Message::DiffLoaded,
+                |result| Message::DiffLoaded(result.and_then(|inner| inner)),
             )
         }
         Message::DiffLoaded(result) => {
@@ -194,7 +197,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     })
                     .await
                 },
-                Message::Restored,
+                |result| Message::Restored(result.and_then(|inner| inner)),
             )
         }
         Message::Restored(result) => match result {
@@ -225,7 +228,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
 
     let header = row![
         ui::heading("SYSTEME & CONFIG", p, scale),
-        iced::widget::horizontal_space(),
+        Space::new().width(Length::Fill),
         button(text("CHARGER L'INI").size(10.0).font(theme::MONO_BOLD).color(p.fg()))
             .padding([5, 10])
             .style(theme::ghost(p))
@@ -254,21 +257,21 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
 
     column![
         header,
-        Space::with_height(Length::Fixed(6.0)),
-        ui::dim(&path_line, p, scale * 0.95),
-        ui::dim(&status, p, scale * 0.95),
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(6.0)),
+        ui::dim(path_line, p, scale * 0.95),
+        ui::dim(status, p, scale * 0.95),
+        Space::new().height(Length::Fixed(10.0)),
         row![
             container(profiles_panel(state, p, scale))
                 .width(Length::FillPortion(4))
                 .height(Length::Fill),
-            Space::with_width(Length::Fixed(10.0)),
+            Space::new().width(Length::Fixed(10.0)),
             container(diff_panel(state, p, scale))
                 .width(Length::FillPortion(8))
                 .height(Length::Fill),
         ]
         .height(Length::Fixed(260.0)),
-        Space::with_height(Length::Fixed(10.0)),
+        Space::new().height(Length::Fixed(10.0)),
         guide_panel(state, p, scale),
     ]
     .into()
@@ -306,7 +309,7 @@ fn profiles_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, M
     ui::panel(
         column![
             ui::panel_header("PROFILS", "LOCAL", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             scrollable(list).height(Length::Fixed(190.0)),
         ],
         p,
@@ -351,7 +354,7 @@ fn diff_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
     ui::panel(
         column![
             ui::panel_header("DIFF VIEWER", "SAUVEGARDE -> ACTUEL", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             scrollable(list).height(Length::Fixed(190.0)),
             ui::dim(
                 "∅ = clé absente d'un côté. Restauration = écriture du profil choisi.",
@@ -406,8 +409,8 @@ fn guide_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
                     .font(theme::MONO_BOLD)
                     .color(p.fg())
                     .width(Length::Fixed(110.0)),
-                ui::tag(tag, p, *tag == "COMPÉTITIF"),
-                Space::with_width(Length::Fixed(8.0)),
+                ui::tag(*tag, p, *tag == "COMPÉTITIF"),
+                Space::new().width(Length::Fixed(8.0)),
                 text(*why)
                     .size(9.5)
                     .font(theme::MONO)
@@ -421,9 +424,9 @@ fn guide_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
     ui::panel(
         column![
             ui::panel_header("GUIDE DES REGLAGES", "FPS / X250", p, scale),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             filters,
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             scrollable(list).height(Length::Fixed(140.0)),
             ui::dim(
                 "Appliquer les valeurs une à une, puis vérifier en jeu : aucun réglage n'est écrit automatiquement.",

@@ -1,0 +1,50 @@
+# Configuration cargo-packager (0.11.x)
+# https://docs.crabnebula.dev/packager/configuration
+#
+# Toutes les clés sont en kebab-case, sans table `[package]` : c'est le format
+# autonome `Packager.toml` (les tables de format sont de simples voisines de
+# premier niveau : `[nsis]`, `[deb]`, `[appimage]`).
+#
+# Windows : cargo packager --release --formats nsis
+#           cargo packager --release --formats wix      (.msi)
+# Linux   : cargo packager --release --formats deb
+#           cargo packager --release --formats appimage
+
+name = "fort_core"
+product-name = "FORT_CORE"
+identifier = "com.artleboss.fortcore"
+version = "1.0.0"
+description = "Poste de commandement Fortnite : tracker, boutique, optimisation INI, entraînement."
+long-description = """
+FORT_CORE regroupe le suivi de statistiques Fortnite, la boutique du jour,
+le statut des services Epic, un gestionnaire de GameUserSettings.ini avec diff,
+un centre d'entraînement (timer, sensibilité, maps) et une console système.
+Rendu monochrome, strictement événementiel : 0 % CPU au repos.
+"""
+authors = ["Artleboss2"]
+publisher = "Artleboss2"
+category = "Utility"
+license-file = "assets/fonts/OFL-Allo.txt"
+homepage = "https://github.com/Artleboss2/Fortnite-optimizer"
+
+out-dir = "dist"
+binaries-dir = "target/release"
+before-packaging-command = "cargo build --release"
+
+# Binaire principal (auto-détecté depuis Cargo.toml, explicité pour le workspace).
+[[binaries]]
+path = "fort_core"
+main = true
+
+icons = [
+    "assets/icons/32x32.png",
+    "assets/icons/64x64.png",
+    "assets/icons/128x128.png",
+    "assets/icons/256x256.png",
+    "assets/icons/app_icon.ico",
+]
+
+resources = [
+    "assets/fonts/OFL-Allo.txt",
+    "packager.toml",
+]

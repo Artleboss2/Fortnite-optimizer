@@ -1,6 +1,6 @@
 //! Barre latérale fixe de 80px : icônes FontAwesome, inversion au survol.
 
-use iced::widget::{button, column, container, text};
+use iced::widget::{button, column, container, text, Space};
 use iced::{Element, Length};
 
 use crate::app::Page;
@@ -34,7 +34,7 @@ pub fn view(p: Palette, current: Page) -> Element<'static, Page> {
         );
     }
 
-    container(column![items, iced::widget::horizontal_space()].height(Length::Fill))
+    container(column![items, Space::new().width(Length::Fill)].height(Length::Fill))
         .width(Length::Fixed(80.0))
         .height(Length::Fill)
         .padding([8, 6])

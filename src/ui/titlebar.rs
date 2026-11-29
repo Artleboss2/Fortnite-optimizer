@@ -35,7 +35,7 @@ pub fn view<'a>(page: &'a str, p: Palette) -> Element<'a, Message> {
             .size(10.0)
             .font(theme::MONO)
             .color(p.muted()),
-        Space::with_width(Length::Fixed(12.0)),
+        Space::new().width(Length::Fixed(12.0)),
         text("//")
             .size(10.0)
             .font(theme::MONO)
@@ -44,7 +44,7 @@ pub fn view<'a>(page: &'a str, p: Palette) -> Element<'a, Message> {
             .size(10.0)
             .font(theme::MONO)
             .color(p.muted()),
-        Space::with_width(Length::Fill),
+        Space::new().width(Length::Fill),
         control("_", Message::Minimize),
         control("[]", Message::Maximize),
         control("X", Message::Close),

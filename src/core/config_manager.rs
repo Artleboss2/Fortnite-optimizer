@@ -264,26 +264,6 @@ pub fn backup_file(raw: &str, label: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-pub fn list_backups() -> Vec<(String, PathBuf)> {
-    let dir = data_dir().join("backups");
-    let mut out = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("ini") {
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("backup")
-                    .to_string();
-                out.push((name, path));
-            }
-        }
-    }
-    out.sort_by(|a, b| b.0.cmp(&a.0));
-    out
-}
-
 // ---------------------------------------------------------------------------
 // Guide des réglages
 // ---------------------------------------------------------------------------

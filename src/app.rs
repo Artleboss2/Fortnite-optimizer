@@ -8,11 +8,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{button, column, container, row, text, Space};
 use iced::{window, Element, Length, Subscription, Task};
 
 use crate::core::{
-    api::{ApiClient, Outcome},
+    api::ApiClient,
     config_manager::AppSettings,
     log::{Level, Log},
     store::Store,
@@ -145,10 +145,8 @@ pub enum Message {
     Settings(settings::Message),
     Console(console::Message),
     UpdateChecked(Result<Option<updater::Release>, String>),
-    OpenUrl(String),
     DismissBanner,
     SampleSystem,
-    Tick,
 }
 
 impl App {
@@ -174,10 +172,11 @@ impl App {
             format!("cache: {}", store_path.display()),
         );
 
+        let store = Arc::new(store);
         let shared = Shared {
             api: ApiClient::new(&settings),
             log,
-            store: Arc::new(store),
+            store: store.clone(),
             settings: settings.clone(),
         };
 
@@ -189,9 +188,9 @@ impl App {
             banner: None,
             dashboard: dashboard::State::default(),
             tracker: tracker::State::default(),
-            training: training::State::new(&settings),
+            training: training::State::new(&settings, &store),
             optimizer: optimizer::State::default(),
-            utilities: utilities::State::default(),
+            utilities: utilities::State::new(&store),
             settings: settings::State::new(settings),
             console: console::State::default(),
         }
@@ -234,8 +233,7 @@ impl App {
                 Task::none()
             }
             Message::Dashboard(msg) => {
-                let task = self.dashboard.update(msg, &self.shared);
-                task.map(Message::Dashboard)
+                dashboard::update(&mut self.dashboard, msg, &self.shared).map(Message::Dashboard)
             }
             Message::Tracker(msg) => {
                 match tracker::action(&msg) {
@@ -243,17 +241,20 @@ impl App {
                         self.page = page;
                         Task::none()
                     }
-                    None => self.tracker.update(msg, &self.shared).map(Message::Tracker),
+                    None => {
+                        tracker::update(&mut self.tracker, msg, &self.shared).map(Message::Tracker)
+                    }
                 }
             }
-            Message::Training(msg) => self.training.update(msg, &self.shared).map(Message::Training),
-            Message::Optimizer(msg) => {
-                self.optimizer.update(msg, &self.shared).map(Message::Optimizer)
+            Message::Training(msg) => {
+                training::update(&mut self.training, msg, &self.shared).map(Message::Training)
             }
-            Message::Utilities(msg) => self
-                .utilities
-                .update(msg, &self.shared)
-                .map(Message::Utilities),
+            Message::Optimizer(msg) => {
+                optimizer::update(&mut self.optimizer, msg, &self.shared).map(Message::Optimizer)
+            }
+            Message::Utilities(msg) => {
+                utilities::update(&mut self.utilities, msg, &self.shared).map(Message::Utilities)
+            }
             Message::Settings(msg) => match settings::action(&msg) {
                 Some(settings::Action::Save) => self.persist_settings(),
                 Some(settings::Action::ToggleTheme) => {
@@ -268,15 +269,16 @@ impl App {
                     open_external(link);
                     Task::none()
                 }
-                None => self.settings.update(msg).map(Message::Settings),
+                None => {
+                    self.settings.update(msg);
+                    Task::none()
+                }
             },
-            Message::Console(msg) => self.console.update(msg).map(Message::Console),
+            Message::Console(msg) => {
+                console::update(&mut self.console, msg, &self.shared).map(Message::Console)
+            }
             Message::UpdateChecked(result) => {
                 self.apply_update_check(result);
-                Task::none()
-            }
-            Message::OpenUrl(url) => {
-                open_external(&url);
                 Task::none()
             }
             Message::DismissBanner => {
@@ -287,7 +289,6 @@ impl App {
                 self.console.sample();
                 Task::none()
             }
-            Message::Tick => Task::none(),
         }
     }
 
@@ -296,7 +297,7 @@ impl App {
             return Task::none();
         };
         match action {
-            titlebar::Message::Minimize => window::minimize(id),
+            titlebar::Message::Minimize => window::minimize(id, true),
             titlebar::Message::Maximize => window::toggle_maximize(id),
             titlebar::Message::Close => window::close(id),
             titlebar::Message::Drag => window::drag(id),
@@ -315,7 +316,7 @@ impl App {
                 self.shared.settings = draft.clone();
                 self.shared.api = self.shared.api.with_key(draft.api_key());
                 self.palette = Palette::new(draft.inverted);
-                self.settings.status = Some((true, "configuration enregistrée sur disque"));
+                self.settings.status = Some((true, "configuration enregistrée sur disque".to_string()));
                 self.shared
                     .note(Level::System, "configuration enregistrée (config.toml)");
             }
@@ -410,7 +411,7 @@ impl App {
                     .size(9.0)
                     .font(theme::MONO)
                     .color(p.muted()),
-                    iced::widget::horizontal_space(),
+                    Space::new().width(Length::Fill),
                     button(text("X").size(9.0).font(theme::MONO).color(p.fg()))
                         .padding([1, 6])
                         .style(theme::ghost(p))
@@ -475,11 +476,10 @@ pub fn run() -> iced::Result {
 
     iced::application(App::boot, App::update, App::view)
         .theme(App::theme)
-        .font(theme::MONO)
-        .fonts([
-            include_bytes!("../assets/fonts/allo.ttf").as_slice(),
-            include_bytes!("../assets/fonts/fa-solid-900.ttf").as_slice(),
-        ])
+        .font(include_bytes!("../assets/fonts/allo.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/allo-semibold.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/fa-solid-900.ttf").as_slice())
+        .default_font(theme::MONO)
         .antialiasing(true)
         .window(window::Settings {
             size: iced::Size::new(1280.0, 800.0),
@@ -493,12 +493,4 @@ pub fn run() -> iced::Result {
         })
         .subscription(App::subscription)
         .run()
-}
-
-/// Conversions de résultats réseau vers les messages d'erreur affichables.
-pub fn outcome_error<T>(outcome: &Outcome<T>) -> Option<String> {
-    match &outcome.result {
-        Ok(_) => None,
-        Err(err) => Some(err.clone()),
-    }
 }

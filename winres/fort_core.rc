@@ -1,0 +1,33 @@
+// Ressources Windows de FORT_CORE.
+// Compilé par build.rs via embed-resource (windres / rc.exe).
+
+1 ICON "assets/icons/app_icon.ico"
+
+1 VERSIONINFO
+FILEVERSION    1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK  0x3fL
+FILEFLAGS      0x0L
+FILEOS         0x40004L
+FILETYPE       0x1L
+FILESUBTYPE    0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040c04b0"
+        BEGIN
+            VALUE "CompanyName",      "Artleboss2"
+            VALUE "FileDescription",  "FORT_CORE - Command Center"
+            VALUE "FileVersion",      "1.0.0.0"
+            VALUE "InternalName",     "fort_core"
+            VALUE "LegalCopyright",   "MIT - Allo sous SIL OFL 1.1"
+            VALUE "OriginalFilename", "fort_core.exe"
+            VALUE "ProductName",      "FORT_CORE"
+            VALUE "ProductVersion",   "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x40c, 1200
+    END
+END

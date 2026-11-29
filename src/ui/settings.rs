@@ -125,7 +125,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
                     .size(11.0)
                     .font(theme::MONO)
                     .color(p.fg()),
-                iced::widget::horizontal_space(),
+                Space::new().width(Length::Fill),
                 button(
                     text(if draft.inverted { "[1]" } else { "[0]" })
                         .size(12.0)
@@ -137,13 +137,13 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
                 .on_press(Message::ToggleTheme),
             ]
             .align_y(iced::Alignment::Center),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             row![
                 text("TAILLE POLICE")
                     .size(11.0)
                     .font(theme::MONO)
                     .color(p.fg()),
-                iced::widget::horizontal_space(),
+                Space::new().width(Length::Fill),
                 button(text("-").size(11.0).font(theme::MONO_BOLD).color(p.fg()))
                     .padding([2, 8])
                     .style(theme::ghost(p))
@@ -168,7 +168,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
         scale,
         column![
             field("GameUserSettings.ini (vide = auto)", &draft.ini_path, Message::IniPath, p, scale),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             row![
                 button(text("DETECTER").size(10.0).font(theme::MONO_BOLD).color(p.fg()))
                     .padding([4, 8])
@@ -185,7 +185,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             ]
             .spacing(10)
             .align_y(iced::Alignment::Center),
-            Space::with_height(Length::Fixed(4.0)),
+            Space::new().height(Length::Fixed(4.0)),
             ui::dim(
                 "AppData/FortniteGame/Saved/Config/WindowsClient",
                 p,
@@ -217,23 +217,23 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
                 p,
                 Message::AutoUpdate(!draft.auto_check_updates),
             ),
-            Space::with_height(Length::Fixed(4.0)),
+            Space::new().height(Length::Fixed(4.0)),
             ui::dim(
-                &match &state.release {
+                match &state.release {
                     Some(release) => format!("version {} disponible ({})", release.tag, release.url),
                     None => format!("version installée {} — à jour", env!("CARGO_PKG_VERSION")),
                 },
                 p,
                 scale * 0.95,
             ),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             row![
                 link_button("EPIC GAMES", "https://www.epicgames.com/fortnite", p),
                 link_button("CLASSEMENTS FNCS", "https://www.fortnite.com/competitive", p),
                 link_button("REPLAYS LOCAUX", "https://www.epicgames.com/fortnite", p),
             ]
             .spacing(8),
-            Space::with_height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(6.0)),
             ui::dim(
                 "Désinstallation : Paramètres Windows > Applications > FORT_CORE.",
                 p,
@@ -252,9 +252,9 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
         .padding([7, 14])
         .style(theme::solid(p))
         .on_press(Message::Save),
-        iced::widget::horizontal_space(),
+        Space::new().width(Length::Fill),
         ui::dim(
-            &match &state.status {
+            match &state.status {
                 Some((ok, message)) => format!("{} {message}", if *ok { "OK" } else { "ERR" }),
                 None => String::new(),
             },
@@ -267,7 +267,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
     scrollable(
         column![
             ui::heading("PARAMETRES", p, scale),
-            Space::with_height(Length::Fixed(10.0)),
+            Space::new().height(Length::Fixed(10.0)),
             account,
             appearance,
             paths,
@@ -290,7 +290,7 @@ fn section<'a>(
     ui::panel(
         column![
             ui::heading(title, p, scale * 0.9),
-            Space::with_height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(8.0)),
             content.into(),
         ],
         p,
@@ -345,6 +345,7 @@ fn link_button<'a>(label: &'a str, url: &'static str, p: Palette) -> Element<'a,
         .padding([4, 8])
         .style(theme::ghost(p))
         .on_press(Message::OpenTools(url))
+        .into()
 }
 
 /// Conteneur utilitaire, pour garder `container` importé même en refonte.

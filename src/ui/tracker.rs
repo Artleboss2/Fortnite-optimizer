@@ -238,6 +238,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
         Space::new().height(Length::Fixed(10.0)),
         scrollable(content).height(Length::Fill),
     ]
+    .height(Length::Fill)
     .into()
 }
 
@@ -397,7 +398,8 @@ fn empty_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
 
 fn table_header<'a>(p: Palette) -> Element<'a, Message> {
     row![
-        text("MODE").size(9.5).font(theme::MONO_BOLD).color(p.muted()),
+        container(text("MODE").size(9.5).font(theme::MONO_BOLD).color(p.muted()))
+            .width(Length::FillPortion(1)),
         cell("PARTIES", p, 9.5),
         cell("VICTOIRES", p, 9.5),
         cell("KILLS", p, 9.5),

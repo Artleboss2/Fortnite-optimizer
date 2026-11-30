@@ -206,26 +206,33 @@ pub fn view<'a>(
     ]
     .align_y(Alignment::Center);
 
-    scrollable(
+    // La carte occupe toute la hauteur restante ; les outils défilent à droite.
+    let tools = scrollable(
         column![
+            quest_panel(state, p, scale),
+            Space::new().height(Length::Fixed(14.0)),
+            xp_panel(state, p, scale),
+            Space::new().height(Length::Fixed(14.0)),
+            notes_panel(state, p, scale),
+        ]
+        .spacing(0),
+    )
+    .height(Length::Fill);
+
+    column![
         header,
         Space::new().height(Length::Fixed(14.0)),
         row![
-            container(map::panel(game_map, p, scale, 250.0, "CARTE TACTIQUE").map(Message::Map))
-                .width(Length::FillPortion(7)),
+            container(map::panel(game_map, p, scale, "CARTE TACTIQUE").map(Message::Map))
+                .width(Length::FillPortion(7))
+                .height(Length::Fill),
             Space::new().width(Length::Fixed(14.0)),
-            container(quest_panel(state, p, scale)).width(Length::FillPortion(5)),
+            container(tools)
+                .width(Length::FillPortion(5))
+                .height(Length::Fill),
         ]
-        .height(Length::Fixed(440.0)),
-        Space::new().height(Length::Fixed(14.0)),
-        row![
-            container(xp_panel(state, p, scale)).width(Length::FillPortion(5)),
-            Space::new().width(Length::Fixed(14.0)),
-            container(notes_panel(state, p, scale)).width(Length::FillPortion(7)),
-        ]
-        .height(Length::Fixed(470.0)),
+        .height(Length::Fill),
     ]
-    )
     .height(Length::Fill)
     .into()
 }
@@ -257,7 +264,7 @@ fn quest_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
             ),
             ui::hint(format!("{done} / {total} terminées"), p, scale * 0.95),
             Space::new().height(Length::Fixed(10.0)),
-            scrollable(list).height(Length::Fill),
+            scrollable(list).height(Length::Fixed(190.0)),
             Space::new().height(Length::Fixed(10.0)),
             ui::subtle("REINITIALISER", p, Message::ResetQuests),
         ],
@@ -380,7 +387,7 @@ fn notes_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
                     .font(theme::MONO)
                     .height(Length::Fill),
             )
-            .height(Length::Fill)
+            .height(Length::Fixed(220.0))
             .width(Length::Fill)
             .style(theme::frame(p)),
             Space::new().height(Length::Fixed(4.0)),

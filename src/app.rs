@@ -145,6 +145,8 @@ pub enum Message {
     Settings(settings::Message),
     Console(console::Message),
     UpdateChecked(Result<Option<updater::Release>, String>),
+    UpdateInstall,
+    UpdateInstalled(Result<String, String>),
     DismissBanner,
     SampleSystem,
 }
@@ -204,8 +206,9 @@ impl App {
         ];
 
         if app.shared.settings.auto_check_updates {
+            let token = app.shared.settings.github_token();
             tasks.push(Task::perform(
-                updater::check(env!("CARGO_PKG_VERSION")),
+                updater::check(env!("CARGO_PKG_VERSION"), token),
                 Message::UpdateChecked,
             ));
         }
@@ -232,9 +235,15 @@ impl App {
                 }
                 Task::none()
             }
-            Message::Dashboard(msg) => {
-                dashboard::update(&mut self.dashboard, msg, &self.shared).map(Message::Dashboard)
-            }
+            Message::Dashboard(msg) => match msg {
+                dashboard::Message::Nav(page) => {
+                    self.page = page;
+                    Task::none()
+                }
+                other => {
+                    dashboard::update(&mut self.dashboard, other, &self.shared).map(Message::Dashboard)
+                }
+            },
             Message::Tracker(msg) => {
                 match tracker::action(&msg) {
                     Some(tracker::Action::Navigate(page)) => {
@@ -269,6 +278,28 @@ impl App {
                     open_external(link);
                     Task::none()
                 }
+                Some(settings::Action::CheckUpdate) => {
+                    self.settings.update_message = Some("vérification des releases GitHub…".into());
+                    let token = self.shared.settings.github_token();
+                    Task::perform(
+                        updater::check(env!("CARGO_PKG_VERSION"), token),
+                        Message::UpdateChecked,
+                    )
+                }
+                Some(settings::Action::InstallUpdate) => {
+                    let Some(release) = self.settings.release.clone() else {
+                        self.settings.update_message = Some("aucune mise à jour à installer".into());
+                        return Task::none();
+                    };
+                    let token = self.shared.settings.github_token();
+                    self.settings.installing = true;
+                    self.settings.update_message =
+                        Some(format!("téléchargement de {}…", release.asset_name()));
+                    Task::perform(
+                        async move { updater::install(&release, token).await },
+                        Message::UpdateInstalled,
+                    )
+                }
                 None => {
                     self.settings.update(msg);
                     Task::none()
@@ -280,6 +311,34 @@ impl App {
             Message::UpdateChecked(result) => {
                 self.apply_update_check(result);
                 Task::none()
+            }
+            Message::UpdateInstall => {
+                self.settings.update_message = Some(
+                    "ouvre PARAMETRES > MISES A JOUR pour lancer l'installation".into(),
+                );
+                self.page = Page::Settings;
+                Task::none()
+            }
+            Message::UpdateInstalled(result) => {
+                self.settings.installing = false;
+                match result {
+                    Ok(message) => {
+                        self.shared.note(Level::System, message.clone());
+                        self.settings.update_message = Some(message);
+                        // Le nouveau binaire (ou l'installeur) prend le relais.
+                        std::process::exit(0);
+                    }
+                    Err(err) => {
+                        self.shared
+                            .note(Level::Error, format!("mise à jour échouée: {err}"));
+                        self.banner = Some(Banner {
+                            text: format!("MISE A JOUR ECHOUEE: {err}"),
+                            tone: Level::Error,
+                        });
+                        self.settings.update_message = Some(format!("échec: {err}"));
+                        Task::none()
+                    }
+                }
             }
             Message::DismissBanner => {
                 self.banner = None;
@@ -319,15 +378,17 @@ impl App {
                 self.settings.status = Some((true, "configuration enregistrée sur disque".to_string()));
                 self.shared
                     .note(Level::System, "configuration enregistrée (config.toml)");
+                // La connexion réseau et le pseudo ont peut-être changé :
+                // on relance une synchronisation avec les nouveaux réglages.
+                Task::done(Message::Dashboard(dashboard::Message::Refresh))
             }
             Err(err) => {
                 let message = format!("échec d'écriture: {err}");
                 self.settings.status = Some((false, message.clone()));
                 self.shared.note(Level::Error, message);
+                Task::none()
             }
         }
-
-        Task::none()
     }
 
     fn apply_update_check(&mut self, result: Result<Option<updater::Release>, String>) {
@@ -335,20 +396,32 @@ impl App {
             Ok(Some(release)) => {
                 self.shared.note(
                     Level::Net,
-                    format!("mise à jour disponible: {}", release.tag),
+                    format!("mise à jour disponible: {}", release.summary()),
                 );
                 self.banner = Some(Banner {
                     text: format!("MISE A JOUR {} DISPONIBLE", release.tag),
                     tone: Level::Net,
                 });
+                self.settings.update_message = Some(format!(
+                    "disponible : {} ({})",
+                    release.tag,
+                    release.asset_mb()
+                ));
                 self.settings.set_release(Some(release));
             }
             Ok(None) => {
                 self.shared.note(Level::Net, "aucune mise à jour disponible");
+                self.settings.set_release(None);
+                self.settings.update_message = Some(format!(
+                    "à jour — version {} est la dernière publiée",
+                    env!("CARGO_PKG_VERSION")
+                ));
             }
             Err(err) => {
                 self.shared
                     .note(Level::Warn, format!("vérification MAJ impossible: {err}"));
+                self.settings.set_release(None);
+                self.settings.update_message = Some(format!("vérification impossible : {err}"));
             }
         }
     }
@@ -412,6 +485,10 @@ impl App {
                     .font(theme::MONO)
                     .color(p.muted()),
                     Space::new().width(Length::Fill),
+                    button(text("INSTALLER").size(9.0).font(theme::MONO_BOLD).color(p.on_accent()))
+                        .padding([2, 8])
+                        .style(theme::solid(p))
+                        .on_press(Message::UpdateInstall),
                     button(text("X").size(9.0).font(theme::MONO).color(p.fg()))
                         .padding([1, 6])
                         .style(theme::ghost(p))
@@ -476,8 +553,9 @@ pub fn run() -> iced::Result {
 
     iced::application(App::boot, App::update, App::view)
         .theme(App::theme)
-        .font(include_bytes!("../assets/fonts/allo.ttf").as_slice())
-        .font(include_bytes!("../assets/fonts/allo-semibold.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/poppins-regular.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/poppins-medium.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/poppins-semibold.ttf").as_slice())
         .font(include_bytes!("../assets/fonts/fa-solid-900.ttf").as_slice())
         .default_font(theme::MONO)
         .antialiasing(true)

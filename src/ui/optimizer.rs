@@ -8,7 +8,7 @@ use iced::widget::{button, column, container, row, scrollable, text, Space};
 use iced::{Element, Length, Task};
 
 use crate::app::Shared;
-use crate::core::config_manager::{self, GuideRow, IniDiff, GUIDE};
+use crate::core::config_manager::{self, GuideRow, IniDiff, GUIDE, RESOLUTIONS};
 use crate::core::log::Level;
 use crate::core::store::{BackupRow, Store};
 use crate::theme::{self, Palette};
@@ -55,6 +55,8 @@ pub enum Message {
     DiffLoaded(Result<(i64, Vec<IniDiff>), String>),
     Restore,
     Restored(Result<String, String>),
+    ApplyResolution(u32, u32),
+    ResolutionApplied(Result<String, String>),
     GuideTag(Option<&'static str>),
 }
 
@@ -212,6 +214,41 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                 Task::none()
             }
         },
+        Message::ApplyResolution(width, height) => {
+            let (Some(path), Some(raw)) = (state.path.clone(), state.raw.clone()) else {
+                state.status = Some((false, "charger l'INI avant de changer la resolution".into()));
+                return Task::none();
+            };
+            let store: Arc<Store> = shared.store.clone();
+            Task::perform(
+                async move {
+                    crate::core::blocking(move || -> Result<String, String> {
+                        config_manager::backup_file(&raw, "pre-resolution")
+                            .map_err(|e| format!("backup fichier: {e}"))?;
+                        store.save_backup("pre-resolution", &raw);
+                        store.prune_backups(20);
+                        let updated = config_manager::set_resolution(&raw, width, height);
+                        std::fs::write(&path, updated)
+                            .map_err(|e| format!("écriture {}: {e}", path.display()))?;
+                        Ok(format!("resolution {width}×{height} appliquee"))
+                    })
+                    .await
+                },
+                |result| Message::ResolutionApplied(result.and_then(|inner| inner)),
+            )
+        }
+        Message::ResolutionApplied(result) => match result {
+            Ok(message) => {
+                shared.note(Level::System, message.clone());
+                state.status = Some((true, message));
+                Task::perform(async { Message::Load }, |msg| msg)
+            }
+            Err(err) => {
+                shared.note(Level::Error, err.clone());
+                state.status = Some((false, err));
+                Task::none()
+            }
+        },
         Message::GuideTag(tag) => {
             state.guide_tag = tag;
             Task::none()
@@ -255,26 +292,100 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
         None => "en attente".to_string(),
     };
 
-    column![
-        header,
-        Space::new().height(Length::Fixed(6.0)),
-        ui::dim(path_line, p, scale * 0.95),
-        ui::dim(status, p, scale * 0.95),
-        Space::new().height(Length::Fixed(10.0)),
-        row![
-            container(profiles_panel(state, p, scale))
-                .width(Length::FillPortion(4))
-                .height(Length::Fill),
-            Space::new().width(Length::Fixed(10.0)),
-            container(diff_panel(state, p, scale))
-                .width(Length::FillPortion(8))
-                .height(Length::Fill),
+    scrollable(
+        column![
+            header,
+            Space::new().height(Length::Fixed(6.0)),
+            ui::dim(path_line, p, scale * 0.95),
+            ui::dim(status, p, scale * 0.95),
+            Space::new().height(Length::Fixed(10.0)),
+            row![
+                container(profiles_panel(state, p, scale))
+                    .width(Length::FillPortion(4))
+                    .height(Length::Fill),
+                Space::new().width(Length::Fixed(10.0)),
+                container(diff_panel(state, p, scale))
+                    .width(Length::FillPortion(8))
+                    .height(Length::Fill),
+            ]
+            .height(Length::Fixed(240.0)),
+            Space::new().height(Length::Fixed(10.0)),
+            resolution_panel(state, p, scale),
+            Space::new().height(Length::Fixed(10.0)),
+            guide_panel(state, p, scale),
         ]
-        .height(Length::Fixed(260.0)),
-        Space::new().height(Length::Fixed(10.0)),
-        guide_panel(state, p, scale),
-    ]
+        .spacing(0),
+    )
+    .height(Length::Fill)
     .into()
+}
+
+fn resolution_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message> {
+    let ready = state.raw.is_some();
+    let mut presets = row![].spacing(6);
+    for preset in RESOLUTIONS {
+        let label = format!(
+            "{} {}",
+            if preset.stretched { "STRETCH" } else { "NORMALE" },
+            preset.label
+        );
+        presets = presets.push(preset_button(
+            label,
+            !preset.stretched,
+            p,
+            ready.then_some(Message::ApplyResolution(preset.width, preset.height)),
+        ));
+    }
+
+    ui::panel(
+        column![
+            ui::panel_header("RESOLUTION & STRETCH", "PLEIN ECRAN", p, scale),
+            Space::new().height(Length::Fixed(8.0)),
+            ui::dim(
+                "Changer de resolution reecrit GameUserSettings.ini (backup automatique) et \
+                 force le plein ecran exclusif : relancer Fortnite pour appliquer. \
+                 Charger l'INI avant de choisir une resolution.",
+                p,
+                scale * 0.95,
+            ),
+            Space::new().height(Length::Fixed(8.0)),
+            presets,
+        ],
+        p,
+    )
+}
+
+fn preset_button<'a>(
+    label: String,
+    primary: bool,
+    p: Palette,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    if primary {
+        button(
+            text(label)
+                .size(9.5)
+                .font(theme::MONO_BOLD)
+                .line_height(theme::LINE)
+                .color(p.on_accent()),
+        )
+        .padding([5, 10])
+        .style(theme::solid(p))
+        .on_press_maybe(on_press)
+        .into()
+    } else {
+        button(
+            text(label)
+                .size(9.5)
+                .font(theme::MONO_BOLD)
+                .line_height(theme::LINE)
+                .color(p.fg()),
+        )
+        .padding([5, 10])
+        .style(theme::ghost(p))
+        .on_press_maybe(on_press)
+        .into()
+    }
 }
 
 fn profiles_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message> {
@@ -332,12 +443,12 @@ fn diff_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
                     .size(9.5)
                     .font(theme::MONO)
                     .color(p.fg())
-                    .width(Length::Fixed(240.0)),
+                    .width(Length::FillPortion(5)),
                 text(entry.before.as_deref().unwrap_or("∅"))
                     .size(9.5)
                     .font(theme::MONO)
                     .color(p.muted())
-                    .width(Length::Fixed(90.0)),
+                    .width(Length::FillPortion(3)),
                 text("->")
                     .size(9.5)
                     .font(theme::MONO)
@@ -403,18 +514,19 @@ fn guide_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
                     .size(9.5)
                     .font(theme::MONO)
                     .color(p.muted())
-                    .width(Length::Fixed(330.0)),
+                    .width(Length::FillPortion(5)),
                 text(*value)
                     .size(9.5)
                     .font(theme::MONO_BOLD)
                     .color(p.fg())
-                    .width(Length::Fixed(110.0)),
+                    .width(Length::FillPortion(2)),
                 ui::tag(*tag, p, *tag == "COMPÉTITIF"),
                 Space::new().width(Length::Fixed(8.0)),
                 text(*why)
                     .size(9.5)
                     .font(theme::MONO)
-                    .color(p.fg()),
+                    .color(p.fg())
+                    .width(Length::FillPortion(5)),
             ]
             .spacing(6)
             .align_y(iced::Alignment::Center),

@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT/packager.toml" | head -n1)"
+VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -n1)"
 BIN="$ROOT/target/release/fort_core"
 ICON="$ROOT/assets/icons/256x256.png"
 APPDIR="$ROOT/dist/FORT_CORE.AppDir"

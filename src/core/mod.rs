@@ -72,24 +72,3 @@ where
         .await
         .map_err(|e| format!("tâche bloquante: {e}"))
 }
-
-/// Mémoire résidente du processus en Mo (Linux : `/proc/self/status`).
-pub fn resident_mb() -> u64 {
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(raw) = std::fs::read_to_string("/proc/self/status") {
-            for line in raw.lines() {
-                if let Some(rest) = line.strip_prefix("VmRSS:") {
-                    if let Some(kb) = rest.split_whitespace().next() {
-                        return kb.parse::<u64>().unwrap_or(0) / 1024;
-                    }
-                }
-            }
-        }
-        0
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        0
-    }
-}

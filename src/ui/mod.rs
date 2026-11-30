@@ -1,7 +1,6 @@
-//! Vues de FORT_CORE + petite boîte à outils de mise en page.
+//! Vues de FORT_CORE + boîte à outils de mise en page (style arrondi).
 //!
-//! Règle unique : aucun widget animé, aucune ombre, aucun arrondi. Les
-//! transitions sont des inversions d'aplat immédiates.
+//! Aucun widget animé, aucune ombre portée : aplats, bordures 1px, rayons.
 
 pub mod console;
 pub mod dashboard;
@@ -14,7 +13,7 @@ pub mod training;
 pub mod utilities;
 
 use iced::widget::text::IntoFragment;
-use iced::widget::{container, text, Space};
+use iced::widget::{button, container, row, text, Space};
 use iced::{Element, Length};
 
 use crate::theme::{self, Palette};
@@ -22,46 +21,41 @@ use crate::theme::{self, Palette};
 /// Titre de section.
 pub fn heading<'a, M: 'a>(label: impl IntoFragment<'a>, p: Palette, scale: f32) -> Element<'a, M> {
     text(label)
-        .size(14.0 * scale)
+        .size(16.0 * scale)
         .font(theme::MONO_BOLD)
+        .line_height(theme::LINE)
         .color(p.fg())
         .into()
 }
 
-/// Texte secondaire (gris #808080).
+/// Texte secondaire.
 pub fn dim<'a, M: 'a>(label: impl IntoFragment<'a>, p: Palette, scale: f32) -> Element<'a, M> {
     text(label)
-        .size(11.0 * scale)
+        .size(11.5 * scale)
         .font(theme::MONO)
+        .line_height(theme::LINE)
         .color(p.muted())
         .into()
 }
 
-/// Micro-libellé (tags, unités).
+/// Micro-libellé en pastille.
 pub fn tag<'a, M: 'a>(label: impl IntoFragment<'a>, p: Palette, active: bool) -> Element<'a, M> {
     container(
         text(label)
-            .size(10.0)
-            .font(theme::MONO_BOLD)
-            .color(if active { p.bg() } else { p.muted() }),
+            .size(9.5)
+            .font(theme::MONO_MEDIUM)
+            .line_height(theme::LINE)
+            .color(if active { p.accent() } else { p.muted() }),
     )
-    .padding([2, 5])
-    .style(move |_| container::Style {
-        background: active.then(|| p.fg().into()),
-        border: iced::Border {
-            color: if active { p.fg() } else { p.border() },
-            width: 1.0,
-            radius: 0.0.into(),
-        },
-        ..container::Style::default()
-    })
+    .padding([3, 9])
+    .style(theme::chip(p, active))
     .into()
 }
 
-/// Bloc Bento encadré.
+/// Panneau arrondi.
 pub fn panel<'a, M: 'a>(content: impl Into<Element<'a, M>>, p: Palette) -> Element<'a, M> {
     container(content)
-        .padding(12)
+        .padding(16)
         .width(Length::Fill)
         .style(theme::card(p))
         .into()
@@ -74,8 +68,12 @@ pub fn panel_header<'a, M: 'a>(
     p: Palette,
     scale: f32,
 ) -> Element<'a, M> {
-    iced::widget::row![
-        heading(title, p, scale * 0.85),
+    row![
+        text(title)
+            .size(12.0 * scale)
+            .font(theme::MONO_BOLD)
+            .line_height(theme::LINE)
+            .color(p.fg()),
         Space::new().width(Length::Fill),
         dim(meta, p, scale * 0.85),
     ]
@@ -83,43 +81,112 @@ pub fn panel_header<'a, M: 'a>(
     .into()
 }
 
-/// Case à cocher carrée (aucun widget natif, donc aucun style implicite).
+/// Case à cocher arrondie.
 pub fn checkbox<'a, M: 'a + Clone>(
     checked: bool,
     label: &'a str,
     p: Palette,
     on_press: M,
 ) -> Element<'a, M> {
-    iced::widget::button(
-        iced::widget::row![
-            text(if checked { "[x]" } else { "[ ]" })
-                .size(12.0)
-                .font(theme::MONO_BOLD)
-                .color(p.fg()),
-            text(label).size(12.0).font(theme::MONO).color(p.fg()),
-        ]
-        .spacing(7),
+    let mark = container(
+        text(if checked { "\u{f00c}" } else { "" })
+            .size(9.0)
+            .font(theme::ICON)
+            .line_height(theme::LINE)
+            .color(if checked { p.on_accent() } else { p.muted() }),
     )
-    .padding([4, 2])
+    .width(Length::Fixed(18.0))
+    .height(Length::Fixed(18.0))
+    .center_x(Length::Fixed(18.0))
+    .center_y(Length::Fixed(18.0))
+    .style(move |_| container::Style {
+        background: Some(
+            if checked {
+                p.accent()
+            } else {
+                p.surface_hi()
+            }
+            .into(),
+        ),
+        border: iced::Border {
+            color: if checked { p.accent() } else { p.border() },
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        ..container::Style::default()
+    });
+
+    button(
+        row![
+            mark,
+            text(label)
+                .size(11.5)
+                .font(theme::MONO)
+                .line_height(theme::LINE)
+                .color(p.fg()),
+        ]
+        .spacing(9)
+        .align_y(iced::Alignment::Center),
+    )
+    .padding([6, 8])
     .width(Length::Fill)
-    .style(theme::ghost(p))
+    .style(theme::icon_button(p))
     .on_press(on_press)
     .into()
 }
 
-/// Barre de progression ASCII, utilisée partout où un graphe serait trop cher.
+/// Ligne « libellé + jauge + valeur » (jauge en aplat, sans animation).
 pub fn bar_row<'a, M: 'a>(label: &'a str, ratio: f32, value: String, p: Palette) -> Element<'a, M> {
-    iced::widget::row![
-        iced::widget::container(text(label).size(11.0).font(theme::MONO).color(p.muted()))
-            .width(Length::Fixed(150.0)),
-        text(theme::ascii_bar(ratio, 18))
-            .size(11.0)
-            .font(theme::MONO)
-            .color(p.fg()),
+    let ratio = ratio.clamp(0.0, 1.0);
+    let filled = (ratio * 100.0).round().max(1.0) as u16;
+    let empty = 100u16.saturating_sub(filled);
+
+    let track = container(
+        row![
+            container(Space::new())
+                .width(Length::FillPortion(filled))
+                .height(Length::Fixed(6.0))
+                .style(move |_| container::Style {
+                    background: Some(p.accent().into()),
+                    border: iced::Border {
+                        radius: 3.0.into(),
+                        ..iced::Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+            Space::new().width(Length::FillPortion(empty.max(1))),
+        ]
+        .height(Length::Fixed(6.0)),
+    )
+    .width(Length::Fixed(150.0))
+    .height(Length::Fixed(6.0))
+    .style(move |_| container::Style {
+        background: Some(p.surface_hi().into()),
+        border: iced::Border {
+            radius: 3.0.into(),
+            ..iced::Border::default()
+        },
+        ..container::Style::default()
+    });
+
+    row![
+        container(
+            text(label)
+                .size(11.0)
+                .font(theme::MONO)
+                .line_height(theme::LINE)
+                .color(p.muted())
+        )
+        .width(Length::Fixed(130.0)),
+        track,
         Space::new().width(Length::Fill),
-        text(value).size(11.0).font(theme::MONO_BOLD).color(p.fg()),
+        text(value)
+            .size(11.5)
+            .font(theme::MONO_BOLD)
+            .line_height(theme::LINE)
+            .color(p.fg()),
     ]
-    .spacing(8)
+    .spacing(10)
     .align_y(iced::Alignment::Center)
     .into()
 }

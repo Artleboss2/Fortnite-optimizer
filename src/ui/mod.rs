@@ -4,7 +4,6 @@
 //! fixe : aucune zone de clic ne peut se retrouver décalée par rapport à son
 //! texte, quel que soit l'interligne réel de la police.
 
-pub mod console;
 pub mod dashboard;
 pub mod header;
 pub mod map;
@@ -158,6 +157,32 @@ pub fn subtle<'a, M: 'a + Clone>(
         .style(theme::ghost(p))
         .on_press(on_press)
         .into()
+}
+
+/// Bouton pleine largeur (pavé numérique, actions de grille).
+pub fn wide_button<'a, M: 'a + Clone>(
+    label: impl IntoFragment<'a>,
+    p: Palette,
+    on_press: M,
+) -> Element<'a, M> {
+    button(
+        container(
+            text(label)
+                .size(12.0)
+                .font(theme::MONO_BOLD)
+                .line_height(theme::LINE)
+                .color(p.fg()),
+        )
+        .height(Length::Fixed(LABEL_H))
+        .align_y(Alignment::Center)
+        .align_x(Alignment::Center)
+        .width(Length::Fill),
+    )
+    .padding([4, 0])
+    .width(Length::Fill)
+    .style(theme::ghost(p))
+    .on_press(on_press)
+    .into()
 }
 
 /// Case à cocher arrondie.

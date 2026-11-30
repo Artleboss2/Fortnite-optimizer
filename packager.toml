@@ -13,7 +13,7 @@
 name = "fort_core"
 product-name = "FORT_CORE"
 identifier = "com.artleboss.fortcore"
-version = "1.1.0"
+version = "1.2.1"
 description = "Poste de commandement Fortnite : tracker, boutique, optimisation INI, entraînement."
 long-description = """
 FORT_CORE regroupe le suivi de statistiques Fortnite, la boutique du jour,
@@ -24,7 +24,7 @@ Rendu monochrome, strictement événementiel : 0 % CPU au repos.
 authors = ["Artleboss2"]
 publisher = "Artleboss2"
 category = "Utility"
-license-file = "assets/fonts/OFL-Allo.txt"
+license-file = "assets/fonts/OFL-Poppins.txt"
 homepage = "https://github.com/Artleboss2/Fortnite-optimizer"
 
 out-dir = "dist"
@@ -40,7 +40,7 @@ icons = [
 ]
 
 resources = [
-    "assets/fonts/OFL-Allo.txt",
+    "assets/fonts/OFL-Poppins.txt",
     "packager.toml",
 ]
 

@@ -45,6 +45,9 @@ pub struct AppSettings {
     pub region: String,
     /// Clé API fortnite-api.com (facultative). Jamais journalisée.
     pub api_key: String,
+    /// Jeton GitHub en lecture seule, utilisé uniquement pour les mises à jour
+    /// si le dépôt est privé. Jamais journalisé.
+    pub github_token: String,
     pub inverted: bool,
     pub font_scale: u16,
     /// Chemin forcé vers GameUserSettings.ini (vide = auto-détection).
@@ -60,6 +63,7 @@ impl Default for AppSettings {
             epic_name: String::new(),
             region: "EU".into(),
             api_key: String::new(),
+            github_token: String::new(),
             inverted: false,
             font_scale: 100,
             ini_path: String::new(),
@@ -99,6 +103,16 @@ impl AppSettings {
 
     pub fn api_key(&self) -> Option<String> {
         let trimmed = self.api_key.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    }
+
+    /// Jeton GitHub facultatif (lecture des releases d'un dépôt privé).
+    pub fn github_token(&self) -> Option<String> {
+        let trimmed = self.github_token.trim();
         if trimmed.is_empty() {
             None
         } else {

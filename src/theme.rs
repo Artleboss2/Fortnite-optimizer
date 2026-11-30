@@ -1,20 +1,22 @@
-//! Theme « Obsidian rond » : surfaces anthracite, angles arrondis, accent vert.
+//! Thème « Warm Obsidian Glass ».
 //!
-//! Aucune animation, aucun dégradé, aucun flou : uniquement des aplats, des
-//! bordures d'1px et des rayons. Le rendu reste strictement événementiel.
+//! Surfaces de gris chauds superposées, accents corail, arrondis généreux.
+//! Aucune animation, aucun flou calculé au rendu : uniquement des aplats, des
+//! bordures translucides et des ombres statiques. Le rendu reste strictement
+//! événementiel (0 % CPU au repos).
 
 use iced::widget::text::LineHeight;
 use iced::widget::{button, container, text_input};
 use iced::{
     font::{Family, Stretch, Style as FontStyle, Weight},
-    Background, Border, Color, Font, Shadow, Theme,
+    Background, Border, Color, Font, Shadow, Theme, Vector,
 };
 
-/// Rayon des blocs (cartes, panneaux).
-pub const R_CARD: f32 = 16.0;
-/// Rayon des contrôles (boutons, champs).
-pub const R_CTRL: f32 = 10.0;
-/// Rayon des pastilles.
+/// Rayon des grandes cartes.
+pub const R_CARD: f32 = 22.0;
+/// Rayon des contrôles (boutons, champs compacts).
+pub const R_CTRL: f32 = 12.0;
+/// Rayon des pastilles et pilules.
 pub const R_PILL: f32 = 999.0;
 
 /// Police principale embarquée : Poppins (voir `assets/fonts/poppins-*.ttf`).
@@ -56,6 +58,13 @@ fn rgb(r: u8, g: u8, b: u8) -> Color {
     Color::from_rgb(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
 }
 
+fn alpha(r: u8, g: u8, b: u8, a: f32) -> Color {
+    Color {
+        a,
+        ..rgb(r, g, b)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
     pub inverted: bool,
@@ -66,80 +75,155 @@ impl Palette {
         Self { inverted }
     }
 
+    /// Fond général de la fenêtre (jamais du noir pur).
     pub fn bg(&self) -> Color {
         if self.inverted {
-            rgb(247, 247, 249)
+            rgb(245, 242, 239)
         } else {
-            rgb(10, 10, 12)
+            rgb(22, 21, 20)
         }
     }
 
-    /// Fond des panneaux.
+    /// Surface principale (panneaux, cartes).
     pub fn surface(&self) -> Color {
         if self.inverted {
             rgb(255, 255, 255)
         } else {
-            rgb(20, 20, 23)
+            rgb(36, 34, 32)
         }
     }
 
-    /// Fond des contrôles (champs, boutons secondaires).
+    /// Surface haute (contrôles, éléments de liste).
     pub fn surface_hi(&self) -> Color {
         if self.inverted {
-            rgb(240, 240, 243)
+            rgb(240, 236, 232)
         } else {
-            rgb(28, 28, 32)
+            rgb(46, 43, 41)
+        }
+    }
+
+    /// Fond creusé (champs de saisie, zone de notes).
+    pub fn inset(&self) -> Color {
+        if self.inverted {
+            rgb(250, 248, 246)
+        } else {
+            rgb(27, 25, 24)
         }
     }
 
     pub fn fg(&self) -> Color {
         if self.inverted {
-            rgb(17, 17, 20)
+            rgb(28, 25, 23)
         } else {
-            rgb(245, 245, 247)
+            rgb(247, 246, 245)
         }
     }
 
+    /// Texte secondaire.
     pub fn muted(&self) -> Color {
         if self.inverted {
-            rgb(107, 107, 114)
+            rgb(120, 113, 108)
         } else {
-            rgb(139, 139, 148)
+            rgb(168, 162, 158)
+        }
+    }
+
+    /// Texte tertiaire (libellés de champs, méta).
+    pub fn dim(&self) -> Color {
+        if self.inverted {
+            rgb(146, 139, 133)
+        } else {
+            rgb(120, 113, 108)
         }
     }
 
     pub fn border(&self) -> Color {
         if self.inverted {
-            rgb(226, 226, 231)
+            alpha(28, 25, 23, 0.10)
         } else {
-            rgb(39, 39, 45)
+            alpha(255, 255, 255, 0.07)
         }
     }
 
-    pub fn border_active(&self) -> Color {
-        self.muted()
+    /// Bordure claire (arête supérieure, éléments actifs).
+    pub fn border_strong(&self) -> Color {
+        if self.inverted {
+            alpha(28, 25, 23, 0.18)
+        } else {
+            alpha(255, 255, 255, 0.14)
+        }
     }
 
-    /// Accent unique de l'interface (vert Freebuff).
+    /// Accent de marque : corail.
     pub fn accent(&self) -> Color {
         if self.inverted {
-            rgb(11, 138, 87)
+            rgb(214, 63, 19)
         } else {
-            rgb(62, 213, 152)
+            rgb(255, 90, 44)
         }
     }
 
+    pub fn accent_hover(&self) -> Color {
+        if self.inverted {
+            rgb(232, 76, 28)
+        } else {
+            rgb(255, 112, 72)
+        }
+    }
+
+    /// Fond d'accent translucide (pastilles, onglet actif).
     pub fn accent_soft(&self) -> Color {
         if self.inverted {
-            rgb(226, 245, 236)
+            alpha(255, 90, 44, 0.14)
         } else {
-            rgb(24, 48, 40)
+            alpha(255, 90, 44, 0.16)
         }
     }
 
-    /// Texte posé sur l'accent (toujours sombre).
+    /// Texte posé sur l'accent.
     pub fn on_accent(&self) -> Color {
-        rgb(8, 16, 12)
+        rgb(255, 255, 255)
+    }
+
+    pub fn positive(&self) -> Color {
+        if self.inverted {
+            rgb(22, 140, 71)
+        } else {
+            rgb(74, 222, 128)
+        }
+    }
+
+    pub fn warning(&self) -> Color {
+        if self.inverted {
+            rgb(180, 116, 10)
+        } else {
+            rgb(251, 191, 36)
+        }
+    }
+
+    pub fn danger(&self) -> Color {
+        if self.inverted {
+            rgb(198, 40, 40)
+        } else {
+            rgb(248, 113, 113)
+        }
+    }
+
+    /// Fond translucide clair, pour les boutons secondaires.
+    pub fn glass(&self) -> Color {
+        if self.inverted {
+            alpha(28, 25, 23, 0.05)
+        } else {
+            alpha(255, 255, 255, 0.06)
+        }
+    }
+
+    pub fn glass_hover(&self) -> Color {
+        if self.inverted {
+            alpha(28, 25, 23, 0.10)
+        } else {
+            alpha(255, 255, 255, 0.12)
+        }
     }
 
     pub fn iced_theme(&self) -> Theme {
@@ -167,6 +251,14 @@ fn bg(color: Color) -> Option<Background> {
     Some(Background::Color(color))
 }
 
+fn shadow(p: Palette, blur: f32, dy: f32, opacity: f32) -> Shadow {
+    Shadow {
+        color: alpha(0, 0, 0, if p.inverted { opacity * 0.4 } else { opacity }),
+        offset: Vector::new(0.0, dy),
+        blur_radius: blur,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Conteneurs
 // ---------------------------------------------------------------------------
@@ -180,32 +272,45 @@ pub fn window(p: Palette) -> impl Fn(&Theme) -> container::Style + Copy {
     }
 }
 
-/// Bloc arrondi : surface + bordure discrète.
+/// Bloc arrondi : surface + bordure translucide + ombre statique.
 pub fn card(p: Palette) -> impl Fn(&Theme) -> container::Style + Copy {
     move |_| container::Style {
         background: bg(p.surface()),
         text_color: Some(p.fg()),
         border: outline(p.border(), 1.0, R_CARD),
+        shadow: shadow(p, 28.0, 10.0, 0.34),
+        snap: true,
+    }
+}
+
+/// Carte surélevée (KPI, encarts).
+pub fn elevated(p: Palette) -> impl Fn(&Theme) -> container::Style + Copy {
+    move |_| container::Style {
+        background: bg(p.surface_hi()),
+        text_color: Some(p.fg()),
+        border: outline(p.border(), 1.0, R_CTRL),
         shadow: Shadow::default(),
         snap: true,
     }
 }
 
-/// Sous-bloc arrondi sans fond.
+/// Sous-bloc translucide (ligne de liste, encart discret).
 pub fn frame(p: Palette) -> impl Fn(&Theme) -> container::Style + Copy {
     move |_| container::Style {
         text_color: Some(p.fg()),
+        background: bg(p.glass()),
         border: outline(p.border(), 1.0, R_CTRL),
         snap: true,
         ..container::Style::default()
     }
 }
 
-/// Sous-bloc accentué (bordure claire).
+/// Sous-bloc accentué (bordure corail).
 pub fn frame_active(p: Palette) -> impl Fn(&Theme) -> container::Style + Copy {
     move |_| container::Style {
         text_color: Some(p.fg()),
-        border: outline(p.border_active(), 1.0, R_CTRL),
+        background: bg(p.accent_soft()),
+        border: outline(p.accent(), 1.0, R_CTRL),
         snap: true,
         ..container::Style::default()
     }
@@ -222,7 +327,7 @@ pub fn bare(p: Palette) -> impl Fn(&Theme) -> container::Style + Copy {
 /// Pastille pleine (tags, états).
 pub fn chip(p: Palette, active: bool) -> impl Fn(&Theme) -> container::Style + Copy {
     move |_| container::Style {
-        background: bg(if active { p.accent_soft() } else { p.surface_hi() }),
+        background: bg(if active { p.accent_soft() } else { p.glass() }),
         text_color: Some(if active { p.accent() } else { p.muted() }),
         border: outline(if active { p.accent() } else { p.border() }, 1.0, R_PILL),
         ..container::Style::default()
@@ -243,30 +348,36 @@ fn button_style(background: Option<Color>, text: Color, border: Color, r: f32) -
     }
 }
 
-/// Bouton principal : accent plein, texte sombre.
+/// Bouton principal : corail plein, texte blanc, forme pilule.
 pub fn solid(p: Palette) -> impl Fn(&Theme, button::Status) -> button::Style + Copy {
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         let fill = if hovered {
-            mix(p.accent(), p.fg(), 0.18)
+            p.accent_hover()
         } else {
             p.accent()
         };
-        button_style(Some(fill), p.on_accent(), fill, R_CTRL)
+        button::Style {
+            background: Some(Background::Color(fill)),
+            text_color: p.on_accent(),
+            border: outline(fill, 0.0, R_PILL),
+            shadow: shadow(p, 18.0, 6.0, 0.30),
+            snap: true,
+        }
     }
 }
 
-/// Bouton secondaire : surface haute, bordure discrète.
+/// Bouton secondaire en verre : fond translucide, bordure fine.
 pub fn ghost(p: Palette) -> impl Fn(&Theme, button::Status) -> button::Style + Copy {
     move |_, status| match status {
         button::Status::Hovered | button::Status::Pressed => {
-            button_style(Some(p.surface_hi()), p.fg(), p.border_active(), R_CTRL)
+            button_style(Some(p.glass_hover()), p.fg(), p.border_strong(), R_PILL)
         }
-        _ => button_style(Some(p.surface_hi()), p.fg(), p.border(), R_CTRL),
+        _ => button_style(Some(p.glass()), p.muted(), p.border(), R_PILL),
     }
 }
 
-/// Bouton de navigation : sélection arrondie, sans bordure au repos.
+/// Bouton de navigation : pilule, sélection corail.
 pub fn nav(p: Palette, active: bool) -> impl Fn(&Theme, button::Status) -> button::Style + Copy {
     move |_, status| {
         let hovered = matches!(
@@ -274,23 +385,23 @@ pub fn nav(p: Palette, active: bool) -> impl Fn(&Theme, button::Status) -> butto
             button::Status::Hovered | button::Status::Pressed
         );
         if active {
-            button_style(Some(p.surface_hi()), p.fg(), p.border(), 12.0)
+            button_style(Some(p.accent_soft()), p.accent(), p.accent_soft(), R_PILL)
         } else if hovered {
-            button_style(Some(p.surface()), p.fg(), p.surface(), 12.0)
+            button_style(Some(p.glass_hover()), p.fg(), p.glass_hover(), R_PILL)
         } else {
-            button_style(None, p.muted(), p.bg(), 12.0)
+            button_style(None, p.muted(), Color::TRANSPARENT, R_PILL)
         }
     }
 }
 
-/// Bouton d'icône (barre de titre, contrôles compacts).
+/// Bouton d'icône (contrôles de fenêtre, actions compactes).
 pub fn icon_button(p: Palette) -> impl Fn(&Theme, button::Status) -> button::Style + Copy {
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
         if hovered {
-            button_style(Some(p.surface_hi()), p.fg(), p.surface_hi(), 8.0)
+            button_style(Some(p.glass_hover()), p.fg(), p.glass_hover(), 10.0)
         } else {
-            button_style(None, p.muted(), p.bg(), 8.0)
+            button_style(None, p.muted(), Color::TRANSPARENT, 10.0)
         }
     }
 }
@@ -303,26 +414,17 @@ pub fn input(p: Palette) -> impl Fn(&Theme, text_input::Status) -> text_input::S
     move |_, status| {
         let focused = matches!(status, text_input::Status::Focused { .. });
         text_input::Style {
-            background: Background::Color(p.surface_hi()),
+            background: Background::Color(p.inset()),
             border: outline(
                 if focused { p.accent() } else { p.border() },
                 1.0,
-                R_CTRL,
+                R_PILL,
             ),
             icon: p.muted(),
-            placeholder: p.muted(),
+            placeholder: p.dim(),
             value: p.fg(),
-            selection: Color { a: 0.28, ..p.accent() },
+            selection: alpha(255, 90, 44, 0.32),
         }
-    }
-}
-
-fn mix(a: Color, b: Color, t: f32) -> Color {
-    Color {
-        r: a.r + (b.r - a.r) * t,
-        g: a.g + (b.g - a.g) * t,
-        b: a.b + (b.b - a.b) * t,
-        a: 1.0,
     }
 }
 

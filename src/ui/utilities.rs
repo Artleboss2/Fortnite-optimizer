@@ -223,7 +223,7 @@ pub fn view<'a>(
             Space::new().width(Length::Fixed(14.0)),
             container(notes_panel(state, p, scale)).width(Length::FillPortion(7)),
         ]
-        .height(Length::Fixed(400.0)),
+        .height(Length::Fixed(470.0)),
     ]
     )
     .height(Length::Fill)
@@ -271,31 +271,31 @@ fn xp_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message
     let target: f64 = state.target.trim().parse().unwrap_or(level);
     let needed = ((target - level) * LEVEL_XP - xp).max(0.0);
 
-    let mut pad = column![].spacing(6);
+    // Pavé numérique pleine largeur : chaque touche occupe sa part du panneau.
+    let mut pad = column![].spacing(8);
     for keys in [
         ['7', '8', '9', '/'],
         ['4', '5', '6', '*'],
         ['1', '2', '3', '-'],
         ['0', '.', '=', '+'],
     ] {
-        let mut line = row![].spacing(6);
+        let mut line = row![].spacing(8);
         for key in keys {
             let message = match key {
                 '=' => Message::KeyEval,
                 other => Message::Key(other),
             };
             let glyph = if key == '=' { "=".to_string() } else { key.to_string() };
-            line = line.push(ui::subtle(glyph, p, message));
+            line = line.push(ui::wide_button(glyph, p, message));
         }
         pad = pad.push(line);
     }
     pad = pad.push(
         row![
-            ui::subtle("C", p, Message::KeyClear),
-            Space::new().width(Length::Fill),
-            ui::subtle("←", p, Message::KeyBackspace),
+            ui::wide_button("C", p, Message::KeyClear),
+            ui::wide_button("←", p, Message::KeyBackspace),
         ]
-        .spacing(6),
+        .spacing(8),
     );
 
     ui::panel(

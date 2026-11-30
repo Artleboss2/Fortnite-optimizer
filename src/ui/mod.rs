@@ -93,6 +93,22 @@ pub fn badge<'a, M: 'a>(
     .into()
 }
 
+/// Décode un PNG/JPEG en texture RGBA.
+///
+/// Contrairement à `Handle::from_bytes`, dont la mesure est asynchrone, une
+/// texture RGBA est mesurée immédiatement : la première frame est déjà juste.
+pub fn decode_image(bytes: Vec<u8>) -> Result<iced::widget::image::Handle, String> {
+    let decoded =
+        ::image::load_from_memory(&bytes).map_err(|err| format!("décodage image: {err}"))?;
+    let rgba = decoded.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    Ok(iced::widget::image::Handle::from_rgba(
+        width,
+        height,
+        rgba.into_raw(),
+    ))
+}
+
 /// Panneau arrondi.
 pub fn panel<'a, M: 'a>(content: impl Into<Element<'a, M>>, p: Palette) -> Element<'a, M> {
     container(content)

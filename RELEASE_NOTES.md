@@ -1,39 +1,55 @@
-# FORT_CORE 1.1.0
+# FORT_CORE 1.2.0
 
-Mises à jour intégrées depuis GitHub Releases + nouvelle direction visuelle.
+Refonte visuelle « Warm Obsidian Glass », nouveau logo, APIs publiques et carte réelle.
 
-## Mises à jour automatiques
+## Identité
 
-- **Vérification au démarrage** : `GET /repos/Artleboss2/Fortnite-optimizer/releases/latest`,
-  comparaison semver tolérante (`v1.2.3` = `1.2.3`).
-- **Téléchargement** de l'artefact adapté à la plateforme (AppImage ou binaire Linux,
-  `.exe` portable Windows), avec contrôle de taille et d'en-tête exécutable (ELF / PE)
-  avant toute écriture hors du dossier temporaire.
-- **Installation** :
-  - Linux : remplacement atomique du binaire courant (ou du fichier `$APPIMAGE`),
-    permissions `0755`, relance immédiate du nouveau binaire.
-  - Windows : remplacement différé puis relance automatique (l'exécutable en cours
-    est verrouillé par le système) ; un installeur NSIS est lancé en `/S` si c'est
-    l'artefact retenu.
-- **Interface** : bouton `VERIFIER LES MISES A JOUR` et `INSTALLER ET REDEMARRER`
-  dans PARAMETRES → MISES A JOUR, état détaillé (version disponible, artefact, taille,
-  date de publication) et bannière au lancement.
-- **Dépôt privé** : un jeton GitHub en lecture seule (PARAMETRES → COMPTE) débloque
-  la lecture des releases. Un dépôt public n'en a pas besoin.
+- **Nouveau logo** : bouclier traversé d'une flèche, blanc sur carré arrondi corail.
+  Décliné en icônes 16/32/48/64/128/256, `.ico` Windows, icône de fenêtre et
+  marque dans l'en-tête (`scripts/make-icons.py` régénère tout depuis
+  `assets/icons/_logo_source.jpg`).
 
 ## Interface
 
-- Thème arrondi : surfaces anthracite, rayons 10/12/16, contour 1px, accent vert
-  réservé aux actions et aux états actifs.
-- Typographie Poppins (400/500/600) à la place d'Allo, interligne constant.
-- Jauges en aplats arrondis à la place des barres ASCII.
+- Palette « Warm Obsidian Glass » : fond `#161514`, surfaces chaudes superposées,
+  accent corail `#FF5A2C`, texte `#F7F6F5`, bordures translucides, ombres statiques.
+- Arrondis généreux : cartes 22 px, contrôles 12 px, boutons et champs en pilule.
+- **Navigation en haut** (logo + pilules HUB / TRACKER / TRAIN / CONFIG / CARTE /
+  PARAM / LOGS) à la place de la barre latérale : toute la largeur revient au contenu.
+- Libellés de boutons centrés dans une hauteur fixe : la zone cliquable et le texte
+  ne peuvent plus se décaler.
+- Pastilles d'état colorées (vert / ambre / rouge), jauges arrondies.
 
-## Notes
+## APIs
 
-- Sans clé `fortnite-api.com`, la boutique et les actus restent en démonstration
-  marquée DEMO (le passage complet aux endpoints publics est en cours).
-- Aucun test d'interface automatisé : la fenêtre n'est pas exécutable sur un runner
-  headless. Vérification CI : `cargo build --release --locked` + `cargo test`.
+- **Boutique, actus, carte et statut Epic fonctionnent sans clé** (`fortnite-api.com`
+  endpoints publics + `status.epicgames.com`).
+- **Clé lue depuis le dépôt** : `assets/fortnite_api_key.txt` est embarqué dans le
+  binaire et sert de clé par défaut. Une clé saisie dans PARAMETRES la remplace.
+  La clé débloque les statistiques de joueur (`/v2/stats/br/v2`).
+- **Carte officielle toujours affichée** : image `map.png` de fortnite-api chargée au
+  démarrage, points d'intérêt projetés sur l'image (constantes calibrées sur l'image
+  officielle) et légende numérotée. Présente dans le hub et dans la boîte à outils.
+
+## Données honnêtes
+
+- Suppression de la boutique de démonstration, du profil de démonstration et de la
+  « projection de saison » : aucune valeur inventée n'est plus affichée.
+- En cas d'échec réseau, le message d'erreur de l'API est affiché tel quel, avec un
+  état vide explicite.
+- Le graphique de saison est remplacé par les K/D réels par mode.
+
+## Mises à jour
+
+- Inchangées : vérification des releases GitHub, téléchargement de l'artefact adapté,
+  installation et relance automatique (Linux AppImage/binaire, Windows portable/NSIS).
+
+## Vérifications
+
+- `cargo check` : 0 erreur, 0 warning.
+- `cargo test` : test de comparaison de versions OK.
+- Rendu graphique non vérifié ici : la machine de build n'a ni Vulkan ni serveur X,
+  la fenêtre ne peut donc pas être ouverte en mode headless.
 
 ## Licences
 

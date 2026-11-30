@@ -9,10 +9,18 @@
 
 mod app;
 mod core;
+#[cfg(feature = "snapshot")]
+mod snapshot;
 mod theme;
 mod ui;
 
 fn main() -> iced::Result {
+    // Rendu hors écran (développement seulement) : `--snapshot`.
+    #[cfg(feature = "snapshot")]
+    if std::env::args().skip(1).any(|arg| arg == "--snapshot") {
+        return snapshot::run();
+    }
+
     // Limite explicite du runtime Tokio : 2 workers pour 2 cœurs physiques.
     // (Tokio lit cette variable au démarrage du runtime.)
     if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {

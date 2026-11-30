@@ -1,6 +1,6 @@
 //! Paramètres : compte, apparence, chemins, raccourcis, mises à jour.
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::widget::{button, column, row, scrollable, text, text_input, Space};
 use iced::{Element, Length};
 
 use crate::app::Shared;
@@ -33,13 +33,10 @@ pub enum Action {
 pub enum Message {
     EpicName(String),
     Region(String),
-    ApiKey(String),
-    GitHubToken(String),
     FontScale(u16),
     IniPath(String),
     HotkeyTimer(String),
     HotkeyTracker(String),
-    HotkeyConsole(String),
     AutoUpdate(bool),
     Save,
     ToggleTheme,
@@ -95,13 +92,10 @@ impl State {
         match message {
             Message::EpicName(value) => self.draft.epic_name = value,
             Message::Region(value) => self.draft.region = value,
-            Message::ApiKey(value) => self.draft.api_key = value,
-            Message::GitHubToken(value) => self.draft.github_token = value,
             Message::FontScale(value) => self.draft.font_scale = value,
             Message::IniPath(value) => self.draft.ini_path = value,
             Message::HotkeyTimer(value) => self.draft.hotkeys.timer = value,
             Message::HotkeyTracker(value) => self.draft.hotkeys.tracker = value,
-            Message::HotkeyConsole(value) => self.draft.hotkeys.console = value,
             Message::AutoUpdate(value) => self.draft.auto_check_updates = value,
             Message::Save
             | Message::DetectIni
@@ -122,32 +116,26 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
         p,
         scale,
         column![
-            field("PSEUDO EPIC", &draft.epic_name, Message::EpicName, p, scale),
+            row![
+                field("PSEUDO EPIC", &draft.epic_name, Message::EpicName, p, scale),
+                button(
+                    text("ENREGISTRER LE PSEUDO")
+                        .size(10.0)
+                        .font(theme::MONO_BOLD)
+                        .color(p.on_accent()),
+                )
+                .padding([6, 12])
+                .style(theme::solid(p))
+                .on_press(Message::Save),
+            ]
+            .spacing(10)
+            .align_y(iced::Alignment::End),
             field("REGION", &draft.region, Message::Region, p, scale),
-            field_masked(
-                "CLE API FORTNITE-API (VIDE = CLE DU DEPOT)",
-                &draft.api_key,
-                Message::ApiKey,
-                p,
-                scale,
-            ),
             ui::dim(
                 "Boutique, actus, carte et statut Epic fonctionnent sans clé. Les statistiques \
-                 de joueur utilisent la clé versionnée dans assets/fortnite_api_key.txt ; \
-                 une clé saisie ici la remplace.",
-                p,
-                scale,
-            ),
-            field_masked(
-                "JETON GITHUB (MISES A JOUR, DEPOT PRIVE)",
-                &draft.github_token,
-                Message::GitHubToken,
-                p,
-                scale,
-            ),
-            ui::dim(
-                "Jeton en lecture seule, utilisé uniquement pour lire les releases. \
-                 Inutile si le dépôt est public. Jamais journalisé.",
+                 de joueur utilisent la clé versionnée dans le dépôt public \
+                 (assets/fortnite_api_key.txt) : aucune saisie n'est nécessaire. Les mises à \
+                 jour lisent aussi le dépôt public, sans jeton.",
                 p,
                 scale,
             ),
@@ -240,7 +228,6 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
         row![
             field("TIMER", &draft.hotkeys.timer, Message::HotkeyTimer, p, scale),
             field("TRACKER", &draft.hotkeys.tracker, Message::HotkeyTracker, p, scale),
-            field("CONSOLE", &draft.hotkeys.console, Message::HotkeyConsole, p, scale),
         ]
         .spacing(10),
     );
@@ -410,38 +397,10 @@ fn field<'a>(
     .into()
 }
 
-fn field_masked<'a>(
-    label: &'a str,
-    value: &'a str,
-    on_input: fn(String) -> Message,
-    p: Palette,
-    scale: f32,
-) -> Element<'a, Message> {
-    column![
-        ui::dim(label, p, scale * 0.9),
-        text_input("coller la clé ici", value)
-            .on_input(on_input)
-            .secure(true)
-            .padding(6)
-            .size(11.0)
-            .font(theme::MONO)
-            .style(theme::input(p)),
-    ]
-    .spacing(3)
-    .width(Length::Fill)
-    .into()
-}
-
 fn link_button<'a>(label: &'a str, url: &'static str, p: Palette) -> Element<'a, Message> {
     button(text(label).size(10.0).font(theme::MONO_BOLD).color(p.fg()))
         .padding([4, 8])
         .style(theme::ghost(p))
         .on_press(Message::OpenTools(url))
         .into()
-}
-
-/// Conteneur utilitaire, pour garder `container` importé même en refonte.
-#[allow(dead_code)]
-fn _unused<'a>(p: Palette) -> Element<'a, Message> {
-    container(text("")).style(theme::frame(p)).into()
 }

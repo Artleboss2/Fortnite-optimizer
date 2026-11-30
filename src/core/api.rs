@@ -1,11 +1,13 @@
-//! Client réseau : statut Epic, boutique, profil joueur, actus, icônes.
+//! Client réseau : statut Epic, boutique, profil joueur, actus, carte.
 //!
-//! Toutes les requêtes passent par `reqwest` + `rustls` (aucun OpenSSL requis)
-//! et sont appelées depuis des tâches iced/Tokio : jamais sur le thread UI.
+//! - `status.epicgames.com` : public, sans clé.
+//! - `fortnite-api.com` : boutique, actus, carte et statut fonctionnent sans
+//!   clé ; seules les statistiques de joueur exigent une clé.
+//! - La clé est lue d'abord dans `config.toml` (PARAMETRES), sinon dans le
+//!   fichier versionné `assets/fortnite_api_key.txt` du dépôt.
 //!
-//! Sans clé `fortnite-api.com`, les endpoints qui l'exigent renvoient une
-//! erreur explicite ; l'UI affiche alors un jeu de démonstration *marqué comme
-//! tel*. Aucune donnée inventée n'est présentée comme réelle.
+//! Aucune donnée inventée : en cas d'échec, l'erreur est remontée telle quelle
+//! et l'UI affiche un état vide explicite.
 
 use std::time::{Duration, Instant};
 
@@ -16,6 +18,9 @@ use crate::core::config_manager::AppSettings;
 pub const UA: &str = concat!("FORT_CORE/", env!("CARGO_PKG_VERSION"));
 const FORTNITE_API: &str = "https://fortnite-api.com";
 const EPIC_STATUS: &str = "https://status.epicgames.com/api/v2";
+
+/// Clé partagée, versionnée avec le dépôt (voir `assets/fortnite_api_key.txt`).
+pub const REPO_KEY: &str = include_str!("../../assets/fortnite_api_key.txt");
 
 /// Résultat d'appel + latence mesurée (ms) pour la page Console.
 #[derive(Debug, Clone)]
@@ -40,6 +45,15 @@ impl<T> Outcome<T> {
     }
 }
 
+fn repo_key() -> Option<String> {
+    let trimmed = REPO_KEY.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
 #[derive(Clone)]
 pub struct ApiClient {
     http: reqwest::Client,
@@ -58,29 +72,32 @@ impl ApiClient {
 
         Self {
             http,
-            key: settings.api_key(),
+            key: settings.api_key().or_else(repo_key),
         }
     }
 
     pub fn with_key(&self, key: Option<String>) -> Self {
         Self {
             http: self.http.clone(),
-            key,
+            key: key.or_else(repo_key),
         }
+    }
+
+    /// Une clé est-elle disponible (réglages ou dépôt) ?
+    pub fn has_key(&self) -> bool {
+        self.key.is_some()
     }
 
     async fn get_json<T: for<'de> Deserialize<'de>>(
         &self,
         url: &str,
-        authenticated: bool,
+        require_key: bool,
     ) -> Result<T, String> {
         let mut req = self.http.get(url);
-        if authenticated {
-            let key = self
-                .key
-                .as_ref()
-                .ok_or_else(|| "clé API fortnite-api absente".to_string())?;
-            req = req.header("Authorization", key);
+        match &self.key {
+            Some(key) => req = req.header("Authorization", key),
+            None if require_key => return Err("clé API fortnite-api absente".to_string()),
+            None => {}
         }
         let response = req.send().await.map_err(|e| format!("réseau: {e}"))?;
         let status = response.status();
@@ -134,11 +151,11 @@ impl ApiClient {
         }
     }
 
-    /// Boutique du jour, convertie en modèle d'UI.
+    /// Boutique du jour (endpoint public).
     pub async fn shop(self) -> Outcome<Shop> {
         let started = Instant::now();
         let url = format!("{FORTNITE_API}/v2/shop?language=fr");
-        let result = self.get_json::<ShopEnvelope>(&url, true).await;
+        let result = self.get_json::<ShopEnvelope>(&url, false).await;
         let ms = started.elapsed().as_millis();
         match result {
             Ok(env) => match env.data {
@@ -149,7 +166,7 @@ impl ApiClient {
         }
     }
 
-    /// Statistiques BR d'un pseudo Epic.
+    /// Statistiques BR d'un pseudo Epic (seul endpoint qui exige une clé).
     pub async fn profile(self, name: String) -> Outcome<PlayerProfile> {
         let started = Instant::now();
         let encoded: String = name
@@ -177,11 +194,11 @@ impl ApiClient {
         }
     }
 
-    /// Actus / notes de patch officielles.
+    /// Actus / notes de patch officielles (endpoint public).
     pub async fn news(self) -> Outcome<Vec<NewsItem>> {
         let started = Instant::now();
         let url = format!("{FORTNITE_API}/v2/news/br?language=fr");
-        let result = self.get_json::<NewsEnvelope>(&url, true).await;
+        let result = self.get_json::<NewsEnvelope>(&url, false).await;
         let ms = started.elapsed().as_millis();
         match result {
             Ok(env) => match env.data {
@@ -209,30 +226,46 @@ impl ApiClient {
         }
     }
 
-    /// Télécharge une icône et la convertit en PNG niveaux de gris 128px.
+    /// Carte officielle du chapitre courant + points d'intérêt (public).
+    pub async fn game_map(self) -> Outcome<GameMap> {
+        let started = Instant::now();
+        let url = format!("{FORTNITE_API}/v1/map");
+        let result = self.get_json::<MapEnvelope>(&url, false).await;
+        let ms = started.elapsed().as_millis();
+        match result {
+            Ok(env) => match env.data {
+                Some(data) => Outcome::ok(data.into_model(), ms),
+                None => Outcome::err("carte vide".into(), ms),
+            },
+            Err(e) => Outcome::err(e, ms),
+        }
+    }
+
+    /// Télécharge une image distante et la réencode en PNG borné à 900 px.
     ///
-    /// Le décodage + redimensionnement est fait hors du thread UI
+    /// Le décodage et le redimensionnement sont faits hors du thread UI
     /// (`spawn_blocking`) pour ne jamais bloquer le rendu.
-    pub async fn grayscale_icon(self, url: String) -> Result<Vec<u8>, String> {
+    pub async fn fetch_png(self, url: String) -> Result<Vec<u8>, String> {
         let bytes = self
             .http
             .get(url.as_str())
             .send()
             .await
-            .map_err(|e| format!("icône: {e}"))?
+            .map_err(|e| format!("image: {e}"))?
             .bytes()
             .await
-            .map_err(|e| format!("icône: {e}"))?;
+            .map_err(|e| format!("image: {e}"))?;
 
         let owned = bytes.to_vec();
         tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
             let img = image::load_from_memory(&owned).map_err(|e| format!("décodage: {e}"))?;
-            let small = img
-                .resize(128, 128, image::imageops::FilterType::Triangle)
-                .grayscale();
-            let mut out = Vec::with_capacity(8 * 1024);
-            small
-                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            let img = if img.width() > 900 || img.height() > 900 {
+                img.resize(900, 900, image::imageops::FilterType::Triangle)
+            } else {
+                img
+            };
+            let mut out = Vec::with_capacity(512 * 1024);
+            img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
                 .map_err(|e| format!("encodage: {e}"))?;
             Ok(out)
         })
@@ -277,33 +310,6 @@ pub struct ShopItem {
 pub struct Shop {
     pub date: String,
     pub items: Vec<ShopItem>,
-    pub demo: bool,
-}
-
-impl Shop {
-    pub fn demo() -> Self {
-        Self {
-            date: "hors-ligne".into(),
-            items: vec![
-                demo_item("Skin démo — Sentinelle", "Outfit", "epic", 1500),
-                demo_item("Pioche démo — Segments", "Pickaxe", "rare", 800),
-                demo_item("Emote démo — Signal", "Emote", "uncommon", 500),
-                demo_item("Sac démo — Module", "Back Bling", "rare", 700),
-            ],
-            demo: true,
-        }
-    }
-}
-
-fn demo_item(name: &str, kind: &str, rarity: &str, price: i64) -> ShopItem {
-    ShopItem {
-        name: name.into(),
-        kind: kind.into(),
-        rarity: rarity.into(),
-        price,
-        regular: price,
-        icon_url: None,
-    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -338,58 +344,9 @@ pub struct PlayerProfile {
     pub solo: Overall,
     pub duo: Overall,
     pub squad: Overall,
-    pub demo: bool,
 }
 
 impl PlayerProfile {
-    pub fn demo(name: &str) -> Self {
-        let base = Overall {
-            kills: 12_480,
-            deaths: 9_870,
-            wins: 214,
-            matches: 3_420,
-            kd: 1.26,
-            win_rate: 6.3,
-            minutes_played: 61_200,
-            players_outlived: 38_540,
-            score: 1_204_880,
-            kills_per_match: 3.65,
-            top10: 890,
-            top25: 1_640,
-        };
-        Self {
-            name: if name.trim().is_empty() {
-                "DEMO".into()
-            } else {
-                name.trim().to_string()
-            },
-            level: Some(412),
-            lifetime: base.clone(),
-            solo: Overall {
-                kills: 5_180,
-                matches: 1_460,
-                wins: 82,
-                kd: 1.18,
-                ..base.clone()
-            },
-            duo: Overall {
-                kills: 3_640,
-                matches: 940,
-                wins: 61,
-                kd: 1.31,
-                ..base.clone()
-            },
-            squad: Overall {
-                kills: 3_660,
-                matches: 1_020,
-                wins: 71,
-                kd: 1.34,
-                ..base
-            },
-            demo: true,
-        }
-    }
-
     pub fn hours(&self) -> f64 {
         self.lifetime.minutes_played as f64 / 60.0
     }
@@ -402,19 +359,19 @@ pub struct NewsItem {
     pub tag: String,
 }
 
-/// Séries pour le graphique de saison : (label, valeur).
-pub fn season_series(profile: &PlayerProfile) -> Vec<(String, f32)> {
-    // Aucun endpoint public ne fournit l'historique saison par saison ;
-    // on trace donc des paliers calculés depuis les stats de carrière,
-    // clairement identifiés comme une projection.
-    let mut out = Vec::with_capacity(8);
-    let total = profile.lifetime.kills.max(1) as f32;
-    for i in 0..8 {
-        let step = (i + 1) as f32 / 8.0;
-        let eased = step.powf(1.15);
-        out.push((format!("S{}", 21 + i), total * eased / 8.0));
-    }
-    out
+/// Point d'intérêt de la carte, en coordonnées normalisées (0..1).
+#[derive(Debug, Clone)]
+pub struct MapPoi {
+    pub name: String,
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct GameMap {
+    /// Image officielle sans libellés.
+    pub image_url: Option<String>,
+    pub pois: Vec<MapPoi>,
 }
 
 // ---------------------------------------------------------------------------
@@ -514,7 +471,6 @@ impl ShopData {
         Shop {
             date: self.date.unwrap_or_else(|| "aujourd'hui".into()),
             items,
-            demo: false,
         }
     }
 }
@@ -567,7 +523,6 @@ impl StatsData {
             solo: stats.all.solo,
             duo: stats.all.duo,
             squad: stats.all.squad,
-            demo: false,
         }
     }
 }
@@ -589,4 +544,64 @@ struct NewsData {
 struct NewsRaw {
     title: String,
     body: String,
+}
+
+#[derive(Deserialize)]
+struct MapEnvelope {
+    data: Option<MapData>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct MapData {
+    images: MapImages,
+    pois: Vec<MapPoiRaw>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct MapImages {
+    blank: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct MapPoiRaw {
+    name: String,
+    location: MapLocation,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct MapLocation {
+    x: f32,
+    y: f32,
+}
+
+impl MapData {
+    fn into_model(self) -> GameMap {
+        GameMap {
+            image_url: self.images.blank,
+            pois: self.pois.into_iter().map(|poi| poi.into_model()).collect(),
+        }
+    }
+}
+
+impl MapPoiRaw {
+    /// Projection des coordonnées monde vers l'image 2048 px de fortnite-api.
+    ///
+    /// Constantes calibrées sur les libellés de l'image officielle
+    /// (`map_en.png`) : `x_img = 0.0067303·x + 972.78` et
+    /// `y_img = 0.00649·y + 1019.14`, normalisées par 2048.
+    fn into_model(self) -> MapPoi {
+        const NX: f32 = 3.2863e-6;
+        const OX: f32 = 0.47499;
+        const NY: f32 = 3.1689e-6;
+        const OY: f32 = 0.49763;
+        MapPoi {
+            name: self.name,
+            x: (NX * self.location.x + OX).clamp(0.0, 1.0),
+            y: (NY * self.location.y + OY).clamp(0.0, 1.0),
+        }
+    }
 }

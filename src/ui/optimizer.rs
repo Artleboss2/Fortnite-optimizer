@@ -495,7 +495,7 @@ fn guide_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
         );
     }
 
-    let mut list = column![].spacing(2);
+    let mut list = column![].spacing(5);
     for GuideRow {
         path,
         value,

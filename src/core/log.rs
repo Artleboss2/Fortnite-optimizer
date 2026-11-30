@@ -14,18 +14,8 @@ pub enum Level {
     Error,
 }
 
-impl Level {
-    pub fn tag(self) -> &'static str {
-        match self {
-            Level::System => "SYS",
-            Level::Net => "NET",
-            Level::Warn => "WRN",
-            Level::Error => "ERR",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct Line {
     pub at: String,
     pub level: Level,
@@ -61,20 +51,6 @@ impl Log {
                 lines.pop_front();
             }
             lines.push_back(line);
-        }
-    }
-
-    /// Copie bornée pour l'affichage (max 400 lignes, ~40 Ko).
-    pub fn snapshot(&self) -> Vec<Line> {
-        self.lines
-            .lock()
-            .map(|l| l.iter().cloned().collect())
-            .unwrap_or_default()
-    }
-
-    pub fn clear(&self) {
-        if let Ok(mut l) = self.lines.lock() {
-            l.clear();
         }
     }
 }

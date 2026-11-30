@@ -1,6 +1,6 @@
 [package]
 name = "fort_core"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2021"
 rust-version = "1.85"
 description = "FORT_CORE - poste de commandement Fortnite hors-ligne, monochrome et sobre"
@@ -8,16 +8,23 @@ authors = ["Artleboss2"]
 license = "MIT"
 build = "build.rs"
 
+[features]
+default = ["gpu"]
+# Rendu GPU (binaire publié).
+gpu = ["iced/wgpu"]
+# Rendu logiciel hors écran, pour vérifier la mise en page sans écran.
+snapshot = ["iced/tiny-skia", "dep:iced_test"]
+
 [dependencies]
-# GUI : wgpu uniquement, pas de renderer logiciel embarqué (gain de binaire)
+# GUI : backend wgpu activé par la feature `gpu`.
 iced = { version = "0.14", default-features = false, features = [
-    "wgpu",
     "tokio",
     "image",
     "canvas",
     "x11",
     "wayland",
 ] }
+iced_test = { version = "0.14", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls",

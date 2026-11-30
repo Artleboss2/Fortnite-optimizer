@@ -3,8 +3,8 @@
 //! - `status.epicgames.com` : public, sans clé.
 //! - `fortnite-api.com` : boutique, actus, carte et statut fonctionnent sans
 //!   clé ; seules les statistiques de joueur exigent une clé.
-//! - La clé est lue d'abord dans `config.toml` (PARAMETRES), sinon dans le
-//!   fichier versionné `assets/fortnite_api_key.txt` du dépôt.
+//! - La clé de statistiques est celle versionnée dans le dépôt
+//!   (`assets/fortnite_api_key.txt`) : rien à saisir dans l'interface.
 //!
 //! Aucune donnée inventée : en cas d'échec, l'erreur est remontée telle quelle
 //! et l'UI affiche un état vide explicite.
@@ -12,8 +12,6 @@
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-
-use crate::core::config_manager::AppSettings;
 
 pub const UA: &str = concat!("FORT_CORE/", env!("CARGO_PKG_VERSION"));
 const FORTNITE_API: &str = "https://fortnite-api.com";
@@ -61,7 +59,7 @@ pub struct ApiClient {
 }
 
 impl ApiClient {
-    pub fn new(settings: &AppSettings) -> Self {
+    pub fn new() -> Self {
         let http = reqwest::Client::builder()
             .user_agent(UA)
             .timeout(Duration::from_secs(15))
@@ -72,18 +70,11 @@ impl ApiClient {
 
         Self {
             http,
-            key: settings.api_key().or_else(repo_key),
+            key: repo_key(),
         }
     }
 
-    pub fn with_key(&self, key: Option<String>) -> Self {
-        Self {
-            http: self.http.clone(),
-            key: key.or_else(repo_key),
-        }
-    }
-
-    /// Une clé est-elle disponible (réglages ou dépôt) ?
+    /// Une clé est-elle disponible (clé du dépôt) ?
     pub fn has_key(&self) -> bool {
         self.key.is_some()
     }
@@ -241,11 +232,11 @@ impl ApiClient {
         }
     }
 
-    /// Télécharge une image distante et la réencode en PNG borné à 900 px.
+    /// Télécharge une image distante et la réencode en PNG borné à `max` px.
     ///
     /// Le décodage et le redimensionnement sont faits hors du thread UI
     /// (`spawn_blocking`) pour ne jamais bloquer le rendu.
-    pub async fn fetch_png(self, url: String) -> Result<Vec<u8>, String> {
+    pub async fn fetch_png(self, url: String, max: u32) -> Result<Vec<u8>, String> {
         let bytes = self
             .http
             .get(url.as_str())
@@ -259,8 +250,8 @@ impl ApiClient {
         let owned = bytes.to_vec();
         tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
             let img = image::load_from_memory(&owned).map_err(|e| format!("décodage: {e}"))?;
-            let img = if img.width() > 900 || img.height() > 900 {
-                img.resize(900, 900, image::imageops::FilterType::Triangle)
+            let img = if img.width() > max || img.height() > max {
+                img.resize(max, max, image::imageops::FilterType::Triangle)
             } else {
                 img
             };

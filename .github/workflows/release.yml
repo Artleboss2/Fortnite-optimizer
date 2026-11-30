@@ -34,6 +34,8 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $p = (Select-String -Path packager.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($v -ne $p) { Write-Error "packager.toml ($p) ne correspond pas a Cargo.toml ($v)"; exit 1 }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Compilation release
@@ -82,6 +84,8 @@ jobs:
         shell: pwsh
         run: |
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $p = (Select-String -Path packager.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($v -ne $p) { Write-Error "packager.toml ($p) ne correspond pas a Cargo.toml ($v)"; exit 1 }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Compilation release

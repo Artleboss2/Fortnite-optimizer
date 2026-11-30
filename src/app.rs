@@ -6,7 +6,6 @@
 //! affichée. Au repos : 0 % CPU.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use iced::widget::{button, column, container, row, text, Space};
 use iced::{window, Element, Length, Subscription, Task};
@@ -19,7 +18,9 @@ use crate::core::{
     updater,
 };
 use crate::theme::{self, Palette};
-use crate::ui::{console, dashboard, optimizer, settings, sidebar, titlebar, tracker, training, utilities};
+use crate::ui::{
+    console, dashboard, header, map, optimizer, settings, tracker, training, utilities,
+};
 
 // ---------------------------------------------------------------------------
 // Navigation
@@ -47,40 +48,28 @@ impl Page {
         Page::Console,
     ];
 
-    pub fn title(self) -> &'static str {
-        match self {
-            Page::Dashboard => "ACCUEIL / HUB CENTRAL",
-            Page::Tracker => "FORTNITE TRACKER HUB",
-            Page::Training => "CENTRE D'ENTRAINEMENT",
-            Page::Optimizer => "SYSTEME & CONFIG",
-            Page::Utilities => "BOITE A OUTILS & CARTE",
-            Page::Settings => "PARAMETRES",
-            Page::Console => "LOGS & CONSOLE SYSTEME",
-        }
-    }
-
     pub fn short(self) -> &'static str {
         match self {
             Page::Dashboard => "HUB",
-            Page::Tracker => "TRACK",
+            Page::Tracker => "TRACKER",
             Page::Training => "TRAIN",
             Page::Optimizer => "CONFIG",
-            Page::Utilities => "TOOLS",
-            Page::Settings => "SET",
-            Page::Console => "LOG",
+            Page::Utilities => "CARTE",
+            Page::Settings => "PARAM",
+            Page::Console => "LOGS",
         }
     }
 
     /// Glyphes FontAwesome 6 Free Solid.
     pub fn icon(self) -> &'static str {
         match self {
-            Page::Dashboard => "\u{f120}",   // fa-terminal
+            Page::Dashboard => "\u{f015}",   // fa-house
             Page::Tracker => "\u{f201}",     // fa-chart-line
             Page::Training => "\u{f44b}",    // fa-dumbbell
             Page::Optimizer => "\u{f2db}",   // fa-microchip
-            Page::Utilities => "\u{f14e}",   // fa-compass
+            Page::Utilities => "\u{f279}",   // fa-map
             Page::Settings => "\u{f1de}",    // fa-sliders
-            Page::Console => "\u{f121}",     // fa-code
+            Page::Console => "\u{f120}",     // fa-terminal
         }
     }
 }
@@ -122,6 +111,7 @@ pub struct App {
     pub shared: Shared,
     pub window: Option<window::Id>,
     pub banner: Option<Banner>,
+    pub map: map::State,
     pub dashboard: dashboard::State,
     pub tracker: tracker::State,
     pub training: training::State,
@@ -133,10 +123,10 @@ pub struct App {
 
 #[derive(Debug, Clone)]
 pub enum Message {
-    Navigate(Page),
-    Titlebar(titlebar::Message),
+    Header(header::Message),
     WindowReady(Option<window::Id>),
     WindowEvent(window::Id, window::Event),
+    Map(map::Message),
     Dashboard(dashboard::Message),
     Tracker(tracker::Message),
     Training(training::Message),
@@ -169,14 +159,21 @@ impl App {
         };
 
         log.push(Level::System, "FORT_CORE initialisé");
-        log.push(
-            Level::System,
-            format!("cache: {}", store_path.display()),
-        );
+        log.push(Level::System, format!("cache: {}", store_path.display()));
 
         let store = Arc::new(store);
+        let api = ApiClient::new(&settings);
+        log.push(
+            Level::System,
+            if api.has_key() {
+                "clé API fortnite-api chargée (paramètres ou dépôt)".to_string()
+            } else {
+                "aucune clé API : statistiques de joueur indisponibles".to_string()
+            },
+        );
+
         let shared = Shared {
-            api: ApiClient::new(&settings),
+            api,
             log,
             store: store.clone(),
             settings: settings.clone(),
@@ -188,6 +185,7 @@ impl App {
             shared,
             window: None,
             banner: None,
+            map: map::State::default(),
             dashboard: dashboard::State::default(),
             tracker: tracker::State::default(),
             training: training::State::new(&settings, &store),
@@ -203,6 +201,8 @@ impl App {
         let mut tasks = vec![
             window::latest().map(Message::WindowReady),
             Task::done(Message::Dashboard(dashboard::Message::Refresh)),
+            // La carte est chargée au démarrage : elle reste affichée ensuite.
+            Task::done(Message::Map(map::Message::Refresh)),
         ];
 
         if app.shared.settings.auto_check_updates {
@@ -218,11 +218,16 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Navigate(page) => {
-                self.page = page;
-                Task::none()
-            }
-            Message::Titlebar(action) => self.window_action(action),
+            Message::Header(action) => match action {
+                header::Message::Nav(page) => {
+                    self.page = page;
+                    Task::none()
+                }
+                header::Message::Minimize => self.window_action(header::Message::Minimize),
+                header::Message::Maximize => self.window_action(header::Message::Maximize),
+                header::Message::Close => self.window_action(header::Message::Close),
+                header::Message::Drag => self.window_action(header::Message::Drag),
+            },
             Message::WindowReady(id) => {
                 if self.window.is_none() {
                     self.window = id;
@@ -235,35 +240,44 @@ impl App {
                 }
                 Task::none()
             }
+            Message::Map(msg) => map::update(&mut self.map, msg, &self.shared).map(Message::Map),
             Message::Dashboard(msg) => match msg {
                 dashboard::Message::Nav(page) => {
                     self.page = page;
                     Task::none()
                 }
+                dashboard::Message::Map(inner) => {
+                    map::update(&mut self.map, inner, &self.shared).map(Message::Map)
+                }
                 other => {
-                    dashboard::update(&mut self.dashboard, other, &self.shared).map(Message::Dashboard)
+                    dashboard::update(&mut self.dashboard, other, &self.shared)
+                        .map(Message::Dashboard)
                 }
             },
-            Message::Tracker(msg) => {
-                match tracker::action(&msg) {
-                    Some(tracker::Action::Navigate(page)) => {
-                        self.page = page;
-                        Task::none()
-                    }
-                    None => {
-                        tracker::update(&mut self.tracker, msg, &self.shared).map(Message::Tracker)
-                    }
+            Message::Tracker(msg) => match tracker::action(&msg) {
+                Some(tracker::Action::Navigate(page)) => {
+                    self.page = page;
+                    Task::none()
                 }
-            }
+                None => {
+                    tracker::update(&mut self.tracker, msg, &self.shared).map(Message::Tracker)
+                }
+            },
             Message::Training(msg) => {
                 training::update(&mut self.training, msg, &self.shared).map(Message::Training)
             }
             Message::Optimizer(msg) => {
                 optimizer::update(&mut self.optimizer, msg, &self.shared).map(Message::Optimizer)
             }
-            Message::Utilities(msg) => {
-                utilities::update(&mut self.utilities, msg, &self.shared).map(Message::Utilities)
-            }
+            Message::Utilities(msg) => match msg {
+                utilities::Message::Map(inner) => {
+                    map::update(&mut self.map, inner, &self.shared).map(Message::Map)
+                }
+                other => {
+                    utilities::update(&mut self.utilities, other, &self.shared)
+                        .map(Message::Utilities)
+                }
+            },
             Message::Settings(msg) => match settings::action(&msg) {
                 Some(settings::Action::Save) => self.persist_settings(),
                 Some(settings::Action::ToggleTheme) => {
@@ -351,15 +365,16 @@ impl App {
         }
     }
 
-    fn window_action(&self, action: titlebar::Message) -> Task<Message> {
+    fn window_action(&self, action: header::Message) -> Task<Message> {
         let Some(id) = self.window else {
             return Task::none();
         };
         match action {
-            titlebar::Message::Minimize => window::minimize(id, true),
-            titlebar::Message::Maximize => window::toggle_maximize(id),
-            titlebar::Message::Close => window::close(id),
-            titlebar::Message::Drag => window::drag(id),
+            header::Message::Minimize => window::minimize(id, true),
+            header::Message::Maximize => window::toggle_maximize(id),
+            header::Message::Close => window::close(id),
+            header::Message::Drag => window::drag(id),
+            header::Message::Nav(_) => Task::none(),
         }
     }
 
@@ -375,12 +390,16 @@ impl App {
                 self.shared.settings = draft.clone();
                 self.shared.api = self.shared.api.with_key(draft.api_key());
                 self.palette = Palette::new(draft.inverted);
-                self.settings.status = Some((true, "configuration enregistrée sur disque".to_string()));
+                self.settings.status =
+                    Some((true, "configuration enregistrée sur disque".to_string()));
                 self.shared
                     .note(Level::System, "configuration enregistrée (config.toml)");
                 // La connexion réseau et le pseudo ont peut-être changé :
                 // on relance une synchronisation avec les nouveaux réglages.
-                Task::done(Message::Dashboard(dashboard::Message::Refresh))
+                Task::batch([
+                    Task::done(Message::Dashboard(dashboard::Message::Refresh)),
+                    Task::done(Message::Map(map::Message::Refresh)),
+                ])
             }
             Err(err) => {
                 let message = format!("échec d'écriture: {err}");
@@ -431,19 +450,17 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let mut subscriptions = vec![
-            window::events().map(|(id, event)| Message::WindowEvent(id, event)),
-        ];
+        let mut subscriptions =
+            vec![window::events().map(|(id, event)| Message::WindowEvent(id, event))];
 
         if self.page == Page::Console {
-            subscriptions.push(
-                iced::time::every(Duration::from_secs(2)).map(|_| Message::SampleSystem),
-            );
+            subscriptions
+                .push(iced::time::every(std::time::Duration::from_secs(2)).map(|_| Message::SampleSystem));
         }
 
         if self.training.running() {
             subscriptions.push(
-                iced::time::every(Duration::from_secs(1))
+                iced::time::every(std::time::Duration::from_secs(1))
                     .map(|_| Message::Training(training::Message::Tick)),
             );
         }
@@ -453,17 +470,22 @@ impl App {
 
     pub fn view(&self) -> Element<'_, Message> {
         let p = self.palette;
+        let scale = self.shared.scale();
 
         let content: Element<'_, Message> = match self.page {
-            Page::Dashboard => dashboard::view(&self.dashboard, &self.shared, p).map(Message::Dashboard),
-            Page::Tracker => tracker::view(&self.tracker, &self.shared, p).map(Message::Tracker),
-            Page::Training => training::view(&self.training, &self.shared, p).map(Message::Training),
+            Page::Dashboard => dashboard::view(&self.dashboard, &self.shared, p, &self.map)
+                .map(Message::Dashboard),
+            Page::Tracker => {
+                tracker::view(&self.tracker, &self.shared, p).map(Message::Tracker)
+            }
+            Page::Training => {
+                training::view(&self.training, &self.shared, p).map(Message::Training)
+            }
             Page::Optimizer => {
                 optimizer::view(&self.optimizer, &self.shared, p).map(Message::Optimizer)
             }
-            Page::Utilities => {
-                utilities::view(&self.utilities, &self.shared, p).map(Message::Utilities)
-            }
+            Page::Utilities => utilities::view(&self.utilities, &self.shared, p, &self.map)
+                .map(Message::Utilities),
             Page::Settings => settings::view(&self.settings, &self.shared, p).map(Message::Settings),
             Page::Console => console::view(&self.console, &self.shared, p).map(Message::Console),
         };
@@ -472,32 +494,37 @@ impl App {
             Some(banner) => container(
                 row![
                     text(&banner.text)
-                        .size(10.0)
+                        .size(10.5)
                         .font(theme::MONO_BOLD)
+                        .line_height(theme::LINE)
                         .color(p.fg()),
-                    text(match banner.tone {
-                        Level::Error => " ERR",
-                        Level::Warn => " WRN",
-                        Level::Net => " NET",
-                        Level::System => " SYS",
-                    })
-                    .size(9.0)
-                    .font(theme::MONO)
-                    .color(p.muted()),
+                    ui_tag(banner.tone, p),
                     Space::new().width(Length::Fill),
-                    button(text("INSTALLER").size(9.0).font(theme::MONO_BOLD).color(p.on_accent()))
-                        .padding([2, 8])
-                        .style(theme::solid(p))
-                        .on_press(Message::UpdateInstall),
-                    button(text("X").size(9.0).font(theme::MONO).color(p.fg()))
-                        .padding([1, 6])
-                        .style(theme::ghost(p))
-                        .on_press(Message::DismissBanner),
+                    button(
+                        text("INSTALLER")
+                            .size(9.5)
+                            .font(theme::MONO_BOLD)
+                            .line_height(theme::LINE)
+                            .color(p.on_accent()),
+                    )
+                    .padding([4, 12])
+                    .style(theme::solid(p))
+                    .on_press(Message::UpdateInstall),
+                    button(
+                        text("\u{f00d}")
+                            .size(9.0)
+                            .font(theme::ICON)
+                            .line_height(theme::LINE)
+                            .color(p.muted()),
+                    )
+                    .padding([4, 9])
+                    .style(theme::icon_button(p))
+                    .on_press(Message::DismissBanner),
                 ]
-                .spacing(8)
+                .spacing(10)
                 .align_y(iced::Alignment::Center),
             )
-            .padding([4, 8])
+            .padding([6, 14])
             .width(Length::Fill)
             .style(theme::frame_active(p))
             .into(),
@@ -505,17 +532,17 @@ impl App {
         };
 
         let layout = column![
-            titlebar::view(self.page.title(), p).map(Message::Titlebar),
-            container(banner).padding([0, 12]).height(Length::Shrink),
-            row![
-                sidebar::view(p, self.page).map(Message::Navigate),
-                container(content)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .padding(14)
-                    .style(theme::bare(p)),
-            ]
-            .height(Length::Fill),
+            container(header::view(p, self.page, scale).map(Message::Header))
+                .padding([12, 14])
+                .width(Length::Fill),
+            container(banner)
+                .padding([0, 14])
+                .height(Length::Shrink),
+            container(content)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding([6, 14])
+                .style(theme::bare(p)),
         ];
 
         container(layout)
@@ -524,6 +551,16 @@ impl App {
             .style(theme::window(p))
             .into()
     }
+}
+
+fn ui_tag<'a>(tone: Level, p: Palette) -> Element<'a, Message> {
+    let (label, color) = match tone {
+        Level::Error => ("ERREUR", p.danger()),
+        Level::Warn => ("ATTENTION", p.warning()),
+        Level::Net => ("RESEAU", p.positive()),
+        Level::System => ("SYSTEME", p.muted()),
+    };
+    crate::ui::badge(label, p, color)
 }
 
 /// Ouvre un lien dans le navigateur système (aucun crate supplémentaire).
@@ -545,11 +582,7 @@ fn open_external(url: &str) {
 }
 
 pub fn run() -> iced::Result {
-    let icon = window::icon::from_file_data(
-        include_bytes!("../assets/icons/app_icon.png"),
-        None,
-    )
-    .ok();
+    let icon = window::icon::from_file_data(include_bytes!("../assets/icons/app_icon.png"), None).ok();
 
     iced::application(App::boot, App::update, App::view)
         .theme(App::theme)

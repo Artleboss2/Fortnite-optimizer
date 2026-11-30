@@ -29,6 +29,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Compilation release
         run: cargo build --release --locked
 
@@ -51,8 +58,8 @@ jobs:
         if: always()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: FORT_CORE 1.0.0
+          tag_name: v${{ steps.version.outputs.version }}
+          name: FORT_CORE ${{ steps.version.outputs.version }}
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false
@@ -69,6 +76,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Compilation release
         run: cargo build --release --locked
@@ -90,8 +104,8 @@ jobs:
         if: always()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: FORT_CORE 1.0.0
+          tag_name: v${{ steps.version.outputs.version }}
+          name: FORT_CORE ${{ steps.version.outputs.version }}
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false

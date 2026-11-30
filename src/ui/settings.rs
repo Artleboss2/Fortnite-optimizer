@@ -14,6 +14,9 @@ pub struct State {
     pub status: Option<(bool, String)>,
     pub ini_detected: Option<String>,
     pub release: Option<Release>,
+    /// Dernier état lisible du canal de mise à jour.
+    pub update_message: Option<String>,
+    pub installing: bool,
 }
 
 /// Actions interceptées par `App` (elles touchent le disque ou la fenêtre).
@@ -22,6 +25,8 @@ pub enum Action {
     ToggleTheme,
     DetectIni,
     OpenTools(&'static str),
+    CheckUpdate,
+    InstallUpdate,
 }
 
 #[derive(Debug, Clone)]
@@ -29,6 +34,7 @@ pub enum Message {
     EpicName(String),
     Region(String),
     ApiKey(String),
+    GitHubToken(String),
     FontScale(u16),
     IniPath(String),
     HotkeyTimer(String),
@@ -39,6 +45,8 @@ pub enum Message {
     ToggleTheme,
     DetectIni,
     OpenTools(&'static str),
+    CheckUpdate,
+    InstallUpdate,
 }
 
 pub fn action(message: &Message) -> Option<Action> {
@@ -47,6 +55,8 @@ pub fn action(message: &Message) -> Option<Action> {
         Message::ToggleTheme => Some(Action::ToggleTheme),
         Message::DetectIni => Some(Action::DetectIni),
         Message::OpenTools(link) => Some(Action::OpenTools(link)),
+        Message::CheckUpdate => Some(Action::CheckUpdate),
+        Message::InstallUpdate => Some(Action::InstallUpdate),
         _ => None,
     }
 }
@@ -60,6 +70,8 @@ impl State {
             status: None,
             ini_detected,
             release: None,
+            update_message: None,
+            installing: false,
         }
     }
 
@@ -84,13 +96,19 @@ impl State {
             Message::EpicName(value) => self.draft.epic_name = value,
             Message::Region(value) => self.draft.region = value,
             Message::ApiKey(value) => self.draft.api_key = value,
+            Message::GitHubToken(value) => self.draft.github_token = value,
             Message::FontScale(value) => self.draft.font_scale = value,
             Message::IniPath(value) => self.draft.ini_path = value,
             Message::HotkeyTimer(value) => self.draft.hotkeys.timer = value,
             Message::HotkeyTracker(value) => self.draft.hotkeys.tracker = value,
             Message::HotkeyConsole(value) => self.draft.hotkeys.console = value,
             Message::AutoUpdate(value) => self.draft.auto_check_updates = value,
-            Message::Save | Message::DetectIni | Message::ToggleTheme | Message::OpenTools(_) => {}
+            Message::Save
+            | Message::DetectIni
+            | Message::ToggleTheme
+            | Message::OpenTools(_)
+            | Message::CheckUpdate
+            | Message::InstallUpdate => {}
         }
     }
 }
@@ -108,7 +126,21 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             field("REGION", &draft.region, Message::Region, p, scale),
             field_masked("CLE API FORTNITE-API", &draft.api_key, Message::ApiKey, p, scale),
             ui::dim(
-                "Clé stockée en clair dans config.toml local, jamais journalisée.",
+                "Facultative : boutique, actus, carte et statut Epic fonctionnent sans clé. \
+                 Seules les statistiques de joueur l'exigent (clé gratuite sur fortnite-api.com).",
+                p,
+                scale,
+            ),
+            field_masked(
+                "JETON GITHUB (MISES A JOUR, DEPOT PRIVE)",
+                &draft.github_token,
+                Message::GitHubToken,
+                p,
+                scale,
+            ),
+            ui::dim(
+                "Jeton en lecture seule, utilisé uniquement pour lire les releases. \
+                 Inutile si le dépôt est public. Jamais journalisé.",
                 p,
                 scale,
             ),
@@ -219,13 +251,66 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             ),
             Space::new().height(Length::Fixed(4.0)),
             ui::dim(
-                match &state.release {
-                    Some(release) => format!("version {} disponible ({})", release.tag, release.url),
-                    None => format!("version installée {} — à jour", env!("CARGO_PKG_VERSION")),
+                format!(
+                    "version installée {} · cible {}",
+                    env!("CARGO_PKG_VERSION"),
+                    if cfg!(windows) { "Windows x86_64" } else { "Linux x86_64" }
+                ),
+                p,
+                scale * 0.95,
+            ),
+            Space::new().height(Length::Fixed(6.0)),
+            ui::dim(
+                match (&state.release, &state.update_message) {
+                    (Some(release), _) => format!(
+                        "{} disponible · {} · {}",
+                        release.tag,
+                        release.asset_name(),
+                        release.published_at
+                    ),
+                    (None, Some(message)) => message.clone(),
+                    (None, None) => "aucune vérification effectuée".to_string(),
                 },
                 p,
                 scale * 0.95,
             ),
+            ui::dim(
+                state
+                    .release
+                    .as_ref()
+                    .and_then(|release| release.notes.lines().find(|l| !l.trim().is_empty()))
+                    .unwrap_or(""),
+                p,
+                scale * 0.9,
+            ),
+            Space::new().height(Length::Fixed(8.0)),
+            row![
+                button(
+                    text("VERIFIER LES MISES A JOUR")
+                        .size(10.0)
+                        .font(theme::MONO_BOLD)
+                        .color(p.fg())
+                )
+                .padding([6, 10])
+                .style(theme::ghost(p))
+                .on_press(Message::CheckUpdate),
+                button(
+                    text(if state.installing {
+                        "INSTALLATION..."
+                    } else {
+                        "INSTALLER ET REDEMARRER"
+                    })
+                    .size(10.0)
+                    .font(theme::MONO_BOLD)
+                    .color(p.on_accent())
+                )
+                .padding([6, 10])
+                .style(theme::solid(p))
+                .on_press_maybe((state.release.is_some() && !state.installing).then_some(Message::InstallUpdate)),
+                Space::new().width(Length::Fill),
+            ]
+            .spacing(8)
+            .align_y(iced::Alignment::Center),
             Space::new().height(Length::Fixed(8.0)),
             row![
                 link_button("EPIC GAMES", "https://www.epicgames.com/fortnite", p),

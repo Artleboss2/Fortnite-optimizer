@@ -165,9 +165,9 @@ fn fetch_profile(shared: &Shared) -> Task<Outcome<api::PlayerProfile>> {
     Task::perform(api.profile(name), |outcome| outcome)
 }
 
-/// Charge les visuels de boutique un par un, plafonné à 12.
+/// Charge les visuels de boutique un par un (boutique complète).
 fn load_icon(state: &State, shared: &Shared, index: usize) -> Task<Message> {
-    const MAX_ICONS: usize = 12;
+    const MAX_ICONS: usize = 80;
     let Some(shop) = &state.shop else {
         return Task::none();
     };
@@ -177,7 +177,7 @@ fn load_icon(state: &State, shared: &Shared, index: usize) -> Task<Message> {
     match shop.items[index].icon_url.clone() {
         Some(url) => {
             let api = shared.api.clone();
-            Task::perform(api.fetch_png(url), move |bytes| Message::Icon {
+            Task::perform(api.fetch_png(url, 256), move |bytes| Message::Icon {
                 index,
                 bytes,
             })
@@ -271,7 +271,7 @@ pub fn view<'a>(
     body = body.push(Space::new().height(Length::Fixed(14.0)));
     body = body.push(
         row![
-            container(map::panel(game_map, p, scale, 150.0, "CARTE DU JOUR").map(Message::Map))
+            container(map::panel(game_map, p, scale, 140.0, "CARTE DU JOUR").map(Message::Map))
                 .width(Length::FillPortion(7))
                 .height(Length::Fill),
             Space::new().width(Length::Fixed(14.0)),
@@ -279,7 +279,7 @@ pub fn view<'a>(
                 .width(Length::FillPortion(5))
                 .height(Length::Fill),
         ]
-        .height(Length::Fixed(330.0)),
+        .height(Length::Fixed(350.0)),
     );
 
     body = body.push(Space::new().height(Length::Fixed(14.0)));
@@ -386,7 +386,14 @@ fn profile_panel<'a>(
                 .line_height(theme::LINE)
                 .color(p.fg()),
             ui::hint(
-                format!("region {} · pseudo Epic", shared.settings.region),
+                if shared.settings.epic_name.trim().is_empty() {
+                    format!(
+                        "region {} · pseudo a renseigner dans PARAMETRES",
+                        shared.settings.region
+                    )
+                } else {
+                    format!("region {} · pseudo Epic", shared.settings.region)
+                },
                 p,
                 scale,
             ),
@@ -449,7 +456,8 @@ fn shop_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
             grid = grid.push(ui::hint("aucun article renvoyé par l'API", p, scale));
         }
         Some(shop) => {
-            let items: Vec<(usize, &api::ShopItem)> = shop.items.iter().enumerate().take(8).collect();
+            // Toute la boutique du jour : le panneau grandit, la page defile.
+            let items: Vec<(usize, &api::ShopItem)> = shop.items.iter().enumerate().collect();
             for chunk in items.chunks(4) {
                 let mut line = row![].spacing(10);
                 for (index, item) in chunk {
@@ -467,8 +475,8 @@ fn shop_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
                 state
                     .shop
                     .as_ref()
-                    .map(|shop| shop.date.as_str())
-                    .unwrap_or("fortnite-api"),
+                    .map(|shop| format!("{} · {} articles", shop.date, shop.items.len()))
+                    .unwrap_or_else(|| "fortnite-api".to_string()),
                 p,
                 scale,
             ),

@@ -18,9 +18,7 @@ use crate::core::{
     updater,
 };
 use crate::theme::{self, Palette};
-use crate::ui::{
-    console, dashboard, header, map, optimizer, settings, tracker, training, utilities,
-};
+use crate::ui::{dashboard, header, map, optimizer, settings, tracker, training, utilities};
 
 // ---------------------------------------------------------------------------
 // Navigation
@@ -34,18 +32,16 @@ pub enum Page {
     Optimizer,
     Utilities,
     Settings,
-    Console,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 6] = [
         Page::Dashboard,
         Page::Tracker,
         Page::Training,
         Page::Optimizer,
         Page::Utilities,
         Page::Settings,
-        Page::Console,
     ];
 
     pub fn short(self) -> &'static str {
@@ -56,7 +52,6 @@ impl Page {
             Page::Optimizer => "CONFIG",
             Page::Utilities => "CARTE",
             Page::Settings => "PARAM",
-            Page::Console => "LOGS",
         }
     }
 
@@ -69,7 +64,6 @@ impl Page {
             Page::Optimizer => "\u{f2db}",   // fa-microchip
             Page::Utilities => "\u{f279}",   // fa-map
             Page::Settings => "\u{f1de}",    // fa-sliders
-            Page::Console => "\u{f120}",     // fa-terminal
         }
     }
 }
@@ -118,7 +112,6 @@ pub struct App {
     pub optimizer: optimizer::State,
     pub utilities: utilities::State,
     pub settings: settings::State,
-    pub console: console::State,
 }
 
 #[derive(Debug, Clone)]
@@ -133,12 +126,10 @@ pub enum Message {
     Optimizer(optimizer::Message),
     Utilities(utilities::Message),
     Settings(settings::Message),
-    Console(console::Message),
     UpdateChecked(Result<Option<updater::Release>, String>),
     UpdateInstall,
     UpdateInstalled(Result<String, String>),
     DismissBanner,
-    SampleSystem,
 }
 
 impl App {
@@ -162,11 +153,11 @@ impl App {
         log.push(Level::System, format!("cache: {}", store_path.display()));
 
         let store = Arc::new(store);
-        let api = ApiClient::new(&settings);
+        let api = ApiClient::new();
         log.push(
             Level::System,
             if api.has_key() {
-                "clé API fortnite-api chargée (paramètres ou dépôt)".to_string()
+                "clé API chargée depuis le dépôt".to_string()
             } else {
                 "aucune clé API : statistiques de joueur indisponibles".to_string()
             },
@@ -192,7 +183,6 @@ impl App {
             optimizer: optimizer::State::default(),
             utilities: utilities::State::new(&store),
             settings: settings::State::new(settings),
-            console: console::State::default(),
         }
     }
 
@@ -206,9 +196,8 @@ impl App {
         ];
 
         if app.shared.settings.auto_check_updates {
-            let token = app.shared.settings.github_token();
             tasks.push(Task::perform(
-                updater::check(env!("CARGO_PKG_VERSION"), token),
+                updater::check(env!("CARGO_PKG_VERSION")),
                 Message::UpdateChecked,
             ));
         }
@@ -294,9 +283,8 @@ impl App {
                 }
                 Some(settings::Action::CheckUpdate) => {
                     self.settings.update_message = Some("vérification des releases GitHub…".into());
-                    let token = self.shared.settings.github_token();
                     Task::perform(
-                        updater::check(env!("CARGO_PKG_VERSION"), token),
+                        updater::check(env!("CARGO_PKG_VERSION")),
                         Message::UpdateChecked,
                     )
                 }
@@ -305,12 +293,11 @@ impl App {
                         self.settings.update_message = Some("aucune mise à jour à installer".into());
                         return Task::none();
                     };
-                    let token = self.shared.settings.github_token();
                     self.settings.installing = true;
                     self.settings.update_message =
                         Some(format!("téléchargement de {}…", release.asset_name()));
                     Task::perform(
-                        async move { updater::install(&release, token).await },
+                        async move { updater::install(&release).await },
                         Message::UpdateInstalled,
                     )
                 }
@@ -319,9 +306,6 @@ impl App {
                     Task::none()
                 }
             },
-            Message::Console(msg) => {
-                console::update(&mut self.console, msg, &self.shared).map(Message::Console)
-            }
             Message::UpdateChecked(result) => {
                 self.apply_update_check(result);
                 Task::none()
@@ -358,10 +342,6 @@ impl App {
                 self.banner = None;
                 Task::none()
             }
-            Message::SampleSystem => {
-                self.console.sample();
-                Task::none()
-            }
         }
     }
 
@@ -388,7 +368,6 @@ impl App {
             Ok(()) => {
                 self.settings.draft = draft.clone();
                 self.shared.settings = draft.clone();
-                self.shared.api = self.shared.api.with_key(draft.api_key());
                 self.palette = Palette::new(draft.inverted);
                 self.settings.status =
                     Some((true, "configuration enregistrée sur disque".to_string()));
@@ -453,11 +432,6 @@ impl App {
         let mut subscriptions =
             vec![window::events().map(|(id, event)| Message::WindowEvent(id, event))];
 
-        if self.page == Page::Console {
-            subscriptions
-                .push(iced::time::every(std::time::Duration::from_secs(2)).map(|_| Message::SampleSystem));
-        }
-
         if self.training.running() {
             subscriptions.push(
                 iced::time::every(std::time::Duration::from_secs(1))
@@ -487,7 +461,6 @@ impl App {
             Page::Utilities => utilities::view(&self.utilities, &self.shared, p, &self.map)
                 .map(Message::Utilities),
             Page::Settings => settings::view(&self.settings, &self.shared, p).map(Message::Settings),
-            Page::Console => console::view(&self.console, &self.shared, p).map(Message::Console),
         };
 
         let banner: Element<'_, Message> = match &self.banner {

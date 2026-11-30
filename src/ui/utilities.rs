@@ -1,20 +1,19 @@
-//! Boîte à outils : carte blueprint des spawns, quêtes, calculateur XP, notes.
+//! Boîte à outils : carte officielle, quêtes, calculateur XP, notes.
 
 use std::sync::Arc;
 
-use iced::widget::{button, canvas, column, container, row, scrollable, text, text_editor, text_input, Space};
-use iced::{mouse, Element, Length, Rectangle, Task, Theme};
+use iced::widget::{column, container, row, scrollable, text, text_editor, text_input, Space};
+use iced::{Alignment, Element, Length, Task};
 
 use crate::app::Shared;
 use crate::core::log::Level;
 use crate::core::store::Store;
 use crate::theme::{self, Palette};
-use crate::ui;
+use crate::ui::{self, map};
 
 const LEVEL_XP: f64 = 80_000.0;
 
 pub struct State {
-    pub markers: Vec<Marker>,
     pub quests: Vec<Quest>,
     pub notes: text_editor::Content,
     pub notes_saved: bool,
@@ -23,15 +22,6 @@ pub struct State {
     pub level: String,
     pub xp: String,
     pub target: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct Marker {
-    pub name: &'static str,
-    pub kind: &'static str,
-    pub x: f32,
-    pub y: f32,
-    pub enabled: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -53,11 +43,8 @@ impl State {
             .unwrap_or_else(default_quests);
 
         Self {
-            markers: default_markers(),
             quests,
-            notes: text_editor::Content::with_text(
-                &store.kv_get("notes").unwrap_or_default(),
-            ),
+            notes: text_editor::Content::with_text(&store.kv_get("notes").unwrap_or_default()),
             notes_saved: true,
             keypad: String::new(),
             keypad_result: String::from("0"),
@@ -85,22 +72,8 @@ fn default_quests() -> Vec<Quest> {
     .collect()
 }
 
-fn default_markers() -> Vec<Marker> {
-    vec![
-        Marker { name: "TILTED TOWERS", kind: "HOT", x: 0.46, y: 0.44, enabled: true },
-        Marker { name: "SHADY SANDS", kind: "HOT", x: 0.74, y: 0.72, enabled: true },
-        Marker { name: "LAZY LAKE", kind: "SAFE", x: 0.34, y: 0.78, enabled: true },
-        Marker { name: "SALTY SPRINGS", kind: "HOT", x: 0.64, y: 0.36, enabled: false },
-        Marker { name: "RETAIL ROW", kind: "SAFE", x: 0.52, y: 0.22, enabled: false },
-        Marker { name: "PLEASANT PARK", kind: "SAFE", x: 0.27, y: 0.28, enabled: false },
-        Marker { name: "MISTY MEADOWS", kind: "FARM", x: 0.18, y: 0.52, enabled: false },
-        Marker { name: "SUNNY STEPS", kind: "FARM", x: 0.82, y: 0.18, enabled: false },
-    ]
-}
-
 #[derive(Debug, Clone)]
 pub enum Message {
-    ToggleMarker(usize),
     ToggleQuest(usize),
     ResetQuests,
     Notes(text_editor::Action),
@@ -113,16 +86,11 @@ pub enum Message {
     Level(String),
     Xp(String),
     Target(String),
+    Map(map::Message),
 }
 
 pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Message> {
     match message {
-        Message::ToggleMarker(index) => {
-            if let Some(marker) = state.markers.get_mut(index) {
-                marker.enabled = !marker.enabled;
-            }
-            Task::none()
-        }
         Message::ToggleQuest(index) => {
             if let Some(quest) = state.quests.get_mut(index) {
                 quest.done = !quest.done;
@@ -142,7 +110,8 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             let store: Arc<Store> = shared.store.clone();
             Task::perform(
                 async move {
-                    let _ = tokio::task::spawn_blocking(move || store.kv_set("notes", &body)).await;
+                    let _ =
+                        tokio::task::spawn_blocking(move || store.kv_set("notes", &body)).await;
                 },
                 |_| Message::NotesSaved,
             )
@@ -192,6 +161,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             state.target = value;
             Task::none()
         }
+        Message::Map(_) => Task::none(),
     }
 }
 
@@ -217,174 +187,47 @@ fn save_quests(state: &State, shared: &Shared) -> Task<Message> {
 // Vue
 // ---------------------------------------------------------------------------
 
-pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a, Message> {
+pub fn view<'a>(
+    state: &'a State,
+    shared: &'a Shared,
+    p: Palette,
+    game_map: &'a map::State,
+) -> Element<'a, Message> {
     let scale = shared.scale();
 
-    column![
+    let header = row![
         ui::heading("BOITE A OUTILS & CARTE", p, scale),
-        Space::new().height(Length::Fixed(10.0)),
+        Space::new().width(Length::Fill),
+        ui::hint(
+            "carte officielle fortnite-api · boutique, actus et carte sans clé",
+            p,
+            scale,
+        ),
+    ]
+    .align_y(Alignment::Center);
+
+    scrollable(
+        column![
+        header,
+        Space::new().height(Length::Fixed(14.0)),
         row![
-            container(map_panel(state, p, scale)).width(Length::FillPortion(7)),
-            Space::new().width(Length::Fixed(10.0)),
+            container(map::panel(game_map, p, scale, 250.0, "CARTE TACTIQUE").map(Message::Map))
+                .width(Length::FillPortion(7)),
+            Space::new().width(Length::Fixed(14.0)),
             container(quest_panel(state, p, scale)).width(Length::FillPortion(5)),
         ]
-        .height(Length::Fixed(330.0)),
-        Space::new().height(Length::Fixed(10.0)),
+        .height(Length::Fixed(440.0)),
+        Space::new().height(Length::Fixed(14.0)),
         row![
             container(xp_panel(state, p, scale)).width(Length::FillPortion(5)),
-            Space::new().width(Length::Fixed(10.0)),
+            Space::new().width(Length::Fixed(14.0)),
             container(notes_panel(state, p, scale)).width(Length::FillPortion(7)),
         ]
-        .height(Length::Fill),
+        .height(Length::Fixed(400.0)),
     ]
-    .into()
-}
-
-fn map_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message> {
-    let blueprint = canvas(Blueprint {
-        markers: &state.markers,
-        fg: p.fg(),
-        muted: p.border(),
-        surface: p.surface(),
-    })
-    .width(Length::Fill)
-    .height(Length::Fixed(220.0));
-
-    let mut legend = column![].spacing(3);
-    for chunk in state.markers.iter().enumerate().take(8).collect::<Vec<_>>().chunks(4) {
-        let mut line = row![].spacing(4);
-        for (index, marker) in chunk {
-            line = line.push(
-                button(
-                    text(format!(
-                        "{} {} · {}",
-                        if marker.enabled { "■" } else { "□" },
-                        marker.name,
-                        marker.kind
-                    ))
-                    .size(8.5)
-                    .font(theme::MONO)
-                    .color(if marker.enabled { p.bg() } else { p.muted() }),
-                )
-                .padding([3, 6])
-                .style(theme::nav(p, marker.enabled))
-                .on_press(Message::ToggleMarker(*index)),
-            );
-        }
-        legend = legend.push(line);
-    }
-
-    ui::panel(
-        column![
-            ui::panel_header("CARTE TACTIQUE", "BLUEPRINT", p, scale),
-            Space::new().height(Length::Fixed(6.0)),
-            blueprint,
-            Space::new().height(Length::Fixed(6.0)),
-            legend,
-        ],
-        p,
     )
-}
-
-struct Blueprint<'a> {
-    markers: &'a [Marker],
-    fg: iced::Color,
-    muted: iced::Color,
-    surface: iced::Color,
-}
-
-impl canvas::Program<Message> for Blueprint<'_> {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &iced::Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let stroke = canvas::Stroke {
-            style: canvas::Style::Solid(self.muted),
-            width: 1.0,
-            ..canvas::Stroke::default()
-        };
-
-        // Grille de repérage.
-        for step in 1..10 {
-            let x = bounds.width * step as f32 / 10.0;
-            let y = bounds.height * step as f32 / 10.0;
-            frame.stroke(
-                &canvas::Path::line(
-                    iced::Point::new(x, 0.0),
-                    iced::Point::new(x, bounds.height),
-                ),
-                stroke,
-            );
-            frame.stroke(
-                &canvas::Path::line(
-                    iced::Point::new(0.0, y),
-                    iced::Point::new(bounds.width, y),
-                ),
-                stroke,
-            );
-        }
-
-        // Contour stylisé de l'île (lignes blanches, fond noir).
-        let coastline = [
-            (0.30, 0.06),
-            (0.62, 0.10),
-            (0.80, 0.26),
-            (0.92, 0.48),
-            (0.84, 0.70),
-            (0.62, 0.86),
-            (0.34, 0.90),
-            (0.16, 0.72),
-            (0.10, 0.46),
-            (0.18, 0.22),
-        ];
-        let path = canvas::Path::new(|builder| {
-            let start = coastline[0];
-            builder.move_to(iced::Point::new(
-                start.0 * bounds.width,
-                start.1 * bounds.height,
-            ));
-            for point in coastline.iter().skip(1) {
-                builder.line_to(iced::Point::new(
-                    point.0 * bounds.width,
-                    point.1 * bounds.height,
-                ));
-            }
-            builder.close();
-        });
-        frame.stroke(
-            &path,
-            canvas::Stroke {
-                style: canvas::Style::Solid(self.fg),
-                width: 1.0,
-                ..canvas::Stroke::default()
-            },
-        );
-
-        frame.fill(&path, self.surface);
-
-        // Marqueurs : carrés pleins (actifs) ou contours (inactifs).
-        for marker in self.markers {
-            let center = iced::Point::new(marker.x * bounds.width, marker.y * bounds.height);
-            let square = canvas::Path::rectangle(
-                iced::Point::new(center.x - 3.0, center.y - 3.0),
-                iced::Size::new(6.0, 6.0),
-            );
-            if marker.enabled {
-                frame.fill(&square, self.fg);
-            } else {
-                frame.stroke(&square, stroke);
-            }
-        }
-
-        vec![frame.into_geometry()]
-    }
+    .height(Length::Fill)
+    .into()
 }
 
 fn quest_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message> {
@@ -392,7 +235,7 @@ fn quest_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
     let total = state.quests.len().max(1);
     let percent = done * 100 / total;
 
-    let mut list = column![].spacing(1);
+    let mut list = column![].spacing(2);
     for (index, quest) in state.quests.iter().enumerate() {
         list = list.push(ui::checkbox(
             quest.done,
@@ -405,28 +248,18 @@ fn quest_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
     ui::panel(
         column![
             ui::panel_header("QUETES & DEFIS", "SUIVI", p, scale),
-            Space::new().height(Length::Fixed(6.0)),
-            row![
-                text(theme::ascii_bar(done as f32 / total as f32, 20))
-                    .size(11.0)
-                    .font(theme::MONO)
-                    .color(p.fg()),
-                Space::new().width(Length::Fill),
-                text(format!("{percent} %"))
-                    .size(14.0 * scale)
-                    .font(theme::MONO_BOLD)
-                    .color(p.fg()),
-            ]
-            .align_y(iced::Alignment::Center),
-            Space::new().height(Length::Fixed(4.0)),
-            ui::dim(format!("{done} / {total} terminées"), p, scale * 0.9),
-            Space::new().height(Length::Fixed(6.0)),
-            scrollable(list).height(Length::Fixed(210.0)),
-            Space::new().height(Length::Fixed(4.0)),
-            button(text("REINITIALISER").size(9.5).font(theme::MONO).color(p.fg()))
-                .padding([3, 8])
-                .style(theme::ghost(p))
-                .on_press(Message::ResetQuests),
+            Space::new().height(Length::Fixed(10.0)),
+            ui::bar_row(
+                "PROGRESSION",
+                done as f32 / total as f32,
+                format!("{percent} %"),
+                p
+            ),
+            ui::hint(format!("{done} / {total} terminées"), p, scale * 0.95),
+            Space::new().height(Length::Fixed(10.0)),
+            scrollable(list).height(Length::Fill),
+            Space::new().height(Length::Fixed(10.0)),
+            ui::subtle("REINITIALISER", p, Message::ResetQuests),
         ],
         p,
     )
@@ -438,84 +271,71 @@ fn xp_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message
     let target: f64 = state.target.trim().parse().unwrap_or(level);
     let needed = ((target - level) * LEVEL_XP - xp).max(0.0);
 
-    let mut pad = column![].spacing(4);
-    for keys in [['7', '8', '9', '/'], ['4', '5', '6', '*'], ['1', '2', '3', '-'], ['0', '.', '=', '+']] {
-        let mut line = row![].spacing(4);
+    let mut pad = column![].spacing(6);
+    for keys in [
+        ['7', '8', '9', '/'],
+        ['4', '5', '6', '*'],
+        ['1', '2', '3', '-'],
+        ['0', '.', '=', '+'],
+    ] {
+        let mut line = row![].spacing(6);
         for key in keys {
             let message = match key {
                 '=' => Message::KeyEval,
                 other => Message::Key(other),
             };
-            line = line.push(
-                button(
-                    text(key.to_string())
-                        .size(12.0)
-                        .font(theme::MONO_BOLD)
-                        .color(p.fg()),
-                )
-                .padding([5, 0])
-                .width(Length::FillPortion(1))
-                .style(theme::ghost(p))
-                .on_press(message),
-            );
+            let glyph = if key == '=' { "=".to_string() } else { key.to_string() };
+            line = line.push(ui::subtle(glyph, p, message));
         }
         pad = pad.push(line);
     }
     pad = pad.push(
         row![
-            button(text("C").size(10.0).font(theme::MONO_BOLD).color(p.fg()))
-                .padding([4, 0])
-                .width(Length::FillPortion(1))
-                .style(theme::ghost(p))
-                .on_press(Message::KeyClear),
-            button(text("<-").size(10.0).font(theme::MONO_BOLD).color(p.fg()))
-                .padding([4, 0])
-                .width(Length::FillPortion(1))
-                .style(theme::ghost(p))
-                .on_press(Message::KeyBackspace),
+            ui::subtle("C", p, Message::KeyClear),
+            Space::new().width(Length::Fill),
+            ui::subtle("←", p, Message::KeyBackspace),
         ]
-        .spacing(4),
+        .spacing(6),
     );
 
     ui::panel(
         column![
             ui::panel_header("CALCULATEUR XP", "ESTIMATION", p, scale),
-            Space::new().height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(10.0)),
             container(
-                text(format!(
-                    "{:>12}",
-                    if state.keypad.is_empty() {
-                        state.keypad_result.as_str()
-                    } else {
-                        state.keypad.as_str()
-                    }
-                ))
-                .size(20.0 * scale)
+                text(if state.keypad.is_empty() {
+                    state.keypad_result.clone()
+                } else {
+                    state.keypad.clone()
+                })
+                .size(22.0 * scale)
                 .font(theme::MONO_BOLD)
+                .line_height(theme::LINE)
                 .color(p.fg()),
             )
-            .padding(6)
+            .padding([10, 14])
             .width(Length::Fill)
-            .style(theme::frame(p)),
-            Space::new().height(Length::Fixed(6.0)),
+            .style(theme::elevated(p)),
+            Space::new().height(Length::Fixed(10.0)),
             pad,
-            Space::new().height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(10.0)),
             row![
                 small_field("NIVEAU", &state.level, Message::Level, p, scale),
                 small_field("XP ACTUEL", &state.xp, Message::Xp, p, scale),
                 small_field("OBJECTIF", &state.target, Message::Target, p, scale),
             ]
-            .spacing(6),
-            Space::new().height(Length::Fixed(6.0)),
-            text(format!("~{needed:.0} XP restants"))
-                .size(13.0 * scale)
-                .font(theme::MONO_BOLD)
-                .color(p.fg()),
-            ui::dim(
-                format!("base {LEVEL_XP:.0} XP / niveau (estimation)"),
-                p,
-                scale * 0.85,
-            ),
+            .spacing(8),
+            Space::new().height(Length::Fixed(10.0)),
+            row![
+                text(format!("~{needed:.0} XP restants"))
+                    .size(14.0 * scale)
+                    .font(theme::MONO_BOLD)
+                    .line_height(theme::LINE)
+                    .color(p.accent()),
+                Space::new().width(Length::Fill),
+                ui::hint(format!("base {LEVEL_XP:.0} XP / niveau"), p, scale * 0.9),
+            ]
+            .align_y(Alignment::Center),
         ],
         p,
     )
@@ -529,15 +349,15 @@ fn small_field<'a>(
     scale: f32,
 ) -> Element<'a, Message> {
     column![
-        ui::dim(label, p, scale * 0.85),
+        ui::hint(label, p, scale * 0.9),
         text_input("0", value)
             .on_input(on_input)
-            .padding(4)
-            .size(10.0)
+            .padding(6)
+            .size(10.5)
             .font(theme::MONO)
             .style(theme::input(p)),
     ]
-    .spacing(2)
+    .spacing(4)
     .width(Length::Fill)
     .into()
 }
@@ -551,21 +371,23 @@ fn notes_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mess
                 p,
                 scale
             ),
-            Space::new().height(Length::Fixed(6.0)),
+            Space::new().height(Length::Fixed(10.0)),
             container(
                 text_editor(&state.notes)
                     .on_action(Message::Notes)
-                    .padding(8)
-                    .size(11.0)
+                    .padding(10)
+                    .size(11.5)
                     .font(theme::MONO)
                     .height(Length::Fill),
             )
             .height(Length::Fill)
-            .width(Length::Fill),
-            ui::dim(
+            .width(Length::Fill)
+            .style(theme::frame(p)),
+            Space::new().height(Length::Fixed(4.0)),
+            ui::hint(
                 "Notes locales (Markdown libre), conservées entre les sessions.",
                 p,
-                scale * 0.85,
+                scale * 0.9,
             ),
         ],
         p,

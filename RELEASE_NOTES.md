@@ -1,59 +1,52 @@
-# FORT_CORE 1.2.1
+# FORT_CORE 1.2.2
 
-Refonte visuelle « Warm Obsidian Glass », nouveau logo, APIs publiques et carte réelle.
+Correction de la carte, de la boutique et de la page CONFIG : carte navigable,
+boutique complète, pseudo enregistrable et résolution stretched.
 
-Correctif de packaging : les artefacts portent désormais la version réelle (AppImage et
-.deb en 1.2.1), et la licence embarquée est celle de Poppins.
+## Carte
 
-## Identité
+- **Navigation et zoom** : molette pour zoomer (ancré sous le curseur), glisser
+  pour déplacer, boutons `−` / `+` / `RESET` dans le panneau.
+- **Noms des lieux** affichés à côté des repères dès que la carte est assez
+  grande, plus une légende à quatre colonnes qui ne déborde plus du panneau.
+- **Dessin borné au cadre** (`with_clip`) : les repères ne peuvent plus déborder
+  sur les autres panneaux de l'application.
+- Repères proportionnels à la taille de la carte (plus de gros pâtés sur les
+  vignettes du hub).
+- Hauteurs des panneaux recalculées pour que la carte et sa légende tiennent
+  exactement dans leur bloc.
 
-- **Nouveau logo** : bouclier traversé d'une flèche, blanc sur carré arrondi corail.
-  Décliné en icônes 16/32/48/64/128/256, `.ico` Windows, icône de fenêtre et
-  marque dans l'en-tête (`scripts/make-icons.py` régénère tout depuis
-  `assets/icons/_logo_source.jpg`).
+## Boutique
+
+- **Toute la boutique du jour** est affichée (plus de limite à 8 articles), avec
+  la date et le nombre d'articles dans l'en-tête.
+- Vignettes chargées une par une, redimensionnées à 256 px : mémoire contenue.
 
 ## Interface
 
-- Palette « Warm Obsidian Glass » : fond `#161514`, surfaces chaudes superposées,
-  accent corail `#FF5A2C`, texte `#F7F6F5`, bordures translucides, ombres statiques.
-- Arrondis généreux : cartes 22 px, contrôles 12 px, boutons et champs en pilule.
-- **Navigation en haut** (logo + pilules HUB / TRACKER / TRAIN / CONFIG / CARTE /
-  PARAM / LOGS) à la place de la barre latérale : toute la largeur revient au contenu.
-- Libellés de boutons centrés dans une hauteur fixe : la zone cliquable et le texte
-  ne peuvent plus se décaler.
-- Pastilles d'état colorées (vert / ambre / rouge), jauges arrondies.
+- **Enregistrement du pseudo** : bouton « ENREGISTRER LE PSEUDO » directement à
+  côté du champ dans PARAMETRES (écrit `config.toml` et relance la synchro).
+- **Partie LOGS supprimée** (page, raccourci et code associés).
+- **Champs clé API et jeton GitHub supprimés** : la clé est celle du dépôt
+  public, les mises à jour lisent le dépôt public sans authentification.
+- **Calculateur XP** : pavé numérique pleine largeur, chaque touche occupe sa
+  part du panneau ; il n'y a plus de vide à droite.
+- Largeurs fixes remplacées par des portions dans le diff et le guide de config :
+  plus de lignes coupées sur les petites fenêtres.
 
-## APIs
+## CONFIG / Stretched res
 
-- **Boutique, actus, carte et statut Epic fonctionnent sans clé** (`fortnite-api.com`
-  endpoints publics + `status.epicgames.com`).
-- **Clé lue depuis le dépôt** : `assets/fortnite_api_key.txt` est embarqué dans le
-  binaire et sert de clé par défaut. Une clé saisie dans PARAMETRES la remplace.
-  La clé débloque les statistiques de joueur (`/v2/stats/br/v2`).
-- **Carte officielle toujours affichée** : image `map.png` de fortnite-api chargée au
-  démarrage, points d'intérêt projetés sur l'image (constantes calibrées sur l'image
-  officielle) et légende numérotée. Présente dans le hub et dans la boîte à outils.
-
-## Données honnêtes
-
-- Suppression de la boutique de démonstration, du profil de démonstration et de la
-  « projection de saison » : aucune valeur inventée n'est plus affichée.
-- En cas d'échec réseau, le message d'erreur de l'API est affiché tel quel, avec un
-  état vide explicite.
-- Le graphique de saison est remplacé par les K/D réels par mode.
-
-## Mises à jour
-
-- Inchangées : vérification des releases GitHub, téléchargement de l'artefact adapté,
-  installation et relance automatique (Linux AppImage/binaire, Windows portable/NSIS).
+- Nouvelle section **RESOLUTION & STRETCH** : `NORMALE 1920×1080`, puis
+  `STRETCH 1728×1080`, `1600×1080`, `1440×1080` et `1280×960`.
+- Chaque choix écrit `ResolutionSizeX/Y` et
+  `LastUserConfirmedResolutionSizeX/Y` dans `GameUserSettings.ini`, force le
+  plein écran exclusif (`FullscreenMode=0`) et crée un backup avant modification.
+- Relancer Fortnite pour appliquer.
 
 ## Vérifications
 
 - `cargo check` : 0 erreur, 0 warning.
-- `cargo test` : test de comparaison de versions OK.
-- Rendu graphique non vérifié ici : la machine de build n'a ni Vulkan ni serveur X,
-  la fenêtre ne peut donc pas être ouverte en mode headless.
-
-## Licences
-
-Code MIT · police Poppins sous SIL OFL 1.1 · FontAwesome Free (OFL 1.1 / CC BY 4.0 / MIT).
+- `cargo test` : comparaison de versions + réécriture de résolution (clés
+  remplacées, sections et autres lignes conservées).
+- Rendu graphique non vérifié ici : la machine de build n'a ni Vulkan ni serveur
+  X, la fenêtre ne peut pas être ouverte en mode headless.

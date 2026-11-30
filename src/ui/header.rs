@@ -15,7 +15,9 @@ static LOGO: OnceLock<image::Handle> = OnceLock::new();
 
 fn logo() -> image::Handle {
     LOGO.get_or_init(|| {
-        image::Handle::from_bytes(include_bytes!("../../assets/brand/logo-64.png").to_vec())
+        let bytes = include_bytes!("../../assets/brand/logo-64.png").to_vec();
+        crate::ui::decode_image(bytes.clone())
+            .unwrap_or_else(|_| image::Handle::from_bytes(bytes))
     })
     .clone()
 }

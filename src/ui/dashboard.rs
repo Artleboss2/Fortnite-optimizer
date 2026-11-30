@@ -37,7 +37,7 @@ pub enum Message {
     News(Outcome<Vec<api::NewsItem>>),
     Icon {
         index: usize,
-        bytes: Result<Vec<u8>, String>,
+        image: Result<image::Handle, String>,
     },
     Nav(Page),
     Map(map::Message),
@@ -139,11 +139,11 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             state.updated_at = Some(crate::core::hms(crate::core::unix_now()));
             Task::none()
         }
-        Message::Icon { index, bytes } => {
-            match bytes {
-                Ok(png) => {
+        Message::Icon { index, image } => {
+            match image {
+                Ok(handle) => {
                     if let Some(slot) = state.icons.get_mut(index) {
-                        *slot = Some(image::Handle::from_bytes(png));
+                        *slot = Some(handle);
                     }
                 }
                 Err(err) => {
@@ -177,10 +177,10 @@ fn load_icon(state: &State, shared: &Shared, index: usize) -> Task<Message> {
     match shop.items[index].icon_url.clone() {
         Some(url) => {
             let api = shared.api.clone();
-            Task::perform(api.fetch_png(url, 256), move |bytes| Message::Icon {
-                index,
-                bytes,
-            })
+            Task::perform(
+                async move { api.fetch_png(url, 256).await.and_then(ui::decode_image) },
+                move |image| Message::Icon { index, image },
+            )
         }
         None => load_icon(state, shared, index + 1),
     }
@@ -271,7 +271,7 @@ pub fn view<'a>(
     body = body.push(Space::new().height(Length::Fixed(14.0)));
     body = body.push(
         row![
-            container(map::panel(game_map, p, scale, 140.0, "CARTE DU JOUR").map(Message::Map))
+            container(map::panel(game_map, p, scale, "CARTE DU JOUR").map(Message::Map))
                 .width(Length::FillPortion(7))
                 .height(Length::Fill),
             Space::new().width(Length::Fixed(14.0)),
@@ -279,7 +279,7 @@ pub fn view<'a>(
                 .width(Length::FillPortion(5))
                 .height(Length::Fill),
         ]
-        .height(Length::Fixed(350.0)),
+        .height(Length::Fixed(400.0)),
     );
 
     body = body.push(Space::new().height(Length::Fixed(14.0)));
@@ -338,7 +338,13 @@ fn status_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mes
                 scale,
             ),
             Space::new().height(Length::Fixed(10.0)),
-            list,
+            scrollable(container(list).padding(iced::Padding {
+                top: 0.0,
+                right: 10.0,
+                bottom: 0.0,
+                left: 0.0,
+            }))
+            .height(Length::Fixed(150.0)),
             Space::new().height(Length::Fixed(10.0)),
             row![
                 ui::hint("LATENCE", p, scale),

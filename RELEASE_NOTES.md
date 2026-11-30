@@ -1,6 +1,9 @@
-# FORT_CORE 1.2.0
+# FORT_CORE 1.2.1
 
 Refonte visuelle « Warm Obsidian Glass », nouveau logo, APIs publiques et carte réelle.
+
+Correctif de packaging : les artefacts portent désormais la version réelle (AppImage et
+.deb en 1.2.1), et la licence embarquée est celle de Poppins.
 
 ## Identité
 

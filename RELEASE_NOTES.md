@@ -1,52 +1,46 @@
-# FORT_CORE 1.2.2
+## FORT_CORE 1.2.3 — carte et mise en page corrigées
 
-Correction de la carte, de la boutique et de la page CONFIG : carte navigable,
-boutique complète, pseudo enregistrable et résolution stretched.
+Cette version s'attaque aux bugs d'affichage signalés : la carte qui débordait
+sur les autres panneaux, le « décalage » général et les panneaux qui ne
+remplissaient pas leur place.
 
-## Carte
+### Carte
 
-- **Navigation et zoom** : molette pour zoomer (ancré sous le curseur), glisser
-  pour déplacer, boutons `−` / `+` / `RESET` dans le panneau.
-- **Noms des lieux** affichés à côté des repères dès que la carte est assez
-  grande, plus une légende à quatre colonnes qui ne déborde plus du panneau.
-- **Dessin borné au cadre** (`with_clip`) : les repères ne peuvent plus déborder
-  sur les autres panneaux de l'application.
-- Repères proportionnels à la taille de la carte (plus de gros pâtés sur les
-  vignettes du hub).
-- Hauteurs des panneaux recalculées pour que la carte et sa légende tiennent
-  exactement dans leur bloc.
+- **Plus aucun débordement** : le fond de carte est découpé à la taille exacte
+  du cadre avant affichage. Il ne peut plus se dessiner par-dessus les autres
+  panneaux, ni au-dessus, ni en dessous.
+- **La carte remplit tout l'espace disponible** (hub, boîte à outils) au lieu
+  d'être une vignette carrée entourée de vide.
+- Navigation : glisser pour déplacer, molette pour zoomer sous le curseur,
+  boutons `−` `+` `RESET`, zoom 1× à 8×.
+- Noms des points d'intérêt sur la carte, sans chevauchement, avec bascule
+  `NOMS ON / NOMS OFF` ; légende numérotée complète en quatre colonnes.
 
-## Boutique
+### Mise en page
 
-- **Toute la boutique du jour** est affichée (plus de limite à 8 articles), avec
-  la date et le nombre d'articles dans l'en-tête.
-- Vignettes chargées une par une, redimensionnées à 256 px : mémoire contenue.
+- Hub : statut des serveurs lisible en entier (plus de pastilles coupées), la
+  boutique du jour reste entièrement accessible.
+- Boîte à outils : la carte occupe toute la hauteur ; quêtes, calculateur et
+  notes passent dans une colonne défilante à droite ; pavé numérique pleine
+  largeur.
+- Tracker : en-têtes de tableau alignés sur les colonnes de valeurs.
+- Config : guide des réglages aéré, lignes qui ne se chevauchent plus.
 
-## Interface
+### Fiabilité
 
-- **Enregistrement du pseudo** : bouton « ENREGISTRER LE PSEUDO » directement à
-  côté du champ dans PARAMETRES (écrit `config.toml` et relance la synchro).
-- **Partie LOGS supprimée** (page, raccourci et code associés).
-- **Champs clé API et jeton GitHub supprimés** : la clé est celle du dépôt
-  public, les mises à jour lisent le dépôt public sans authentification.
-- **Calculateur XP** : pavé numérique pleine largeur, chaque touche occupe sa
-  part du panneau ; il n'y a plus de vide à droite.
-- Largeurs fixes remplacées par des portions dans le diff et le guide de config :
-  plus de lignes coupées sur les petites fenêtres.
+- Les images (fond de carte, vignettes de boutique, logo) sont décodées hors du
+  thread d'interface et envoyées en textures RGBA : plus de vignette vide ni de
+  première frame sans image.
+- Nouvel outil de capture hors écran (`--features snapshot`, commande
+  `--snapshot`) qui rend chaque page en PNG pour contrôler la mise en page sur
+  une machine sans écran.
 
-## CONFIG / Stretched res
+### Vérifications
 
-- Nouvelle section **RESOLUTION & STRETCH** : `NORMALE 1920×1080`, puis
-  `STRETCH 1728×1080`, `1600×1080`, `1440×1080` et `1280×960`.
-- Chaque choix écrit `ResolutionSizeX/Y` et
-  `LastUserConfirmedResolutionSizeX/Y` dans `GameUserSettings.ini`, force le
-  plein écran exclusif (`FullscreenMode=0`) et crée un backup avant modification.
-- Relancer Fortnite pour appliquer.
-
-## Vérifications
-
-- `cargo check` : 0 erreur, 0 warning.
-- `cargo test` : comparaison de versions + réécriture de résolution (clés
-  remplacées, sections et autres lignes conservées).
-- Rendu graphique non vérifié ici : la machine de build n'a ni Vulkan ni serveur
-  X, la fenêtre ne peut pas être ouverte en mode headless.
+- `cargo check` : aucune erreur, aucun avertissement.
+- `cargo test` : 5 tests réussis (résolution INI, comparaison de versions,
+  cadrage de la carte).
+- Les six pages ont été rendues hors écran en 1280 × 800 (hub, tracker,
+  entraînement, config, carte, paramètres) ainsi qu'une vue de carte zoomée.
+  Le rendu final sur GPU n'a pas pu être observé dans l'environnement de
+  compilation.

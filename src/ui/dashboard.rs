@@ -1,15 +1,17 @@
-//! Accueil / Hub central : statut serveurs, profil, boutique, notes de patch.
+//! Accueil / Hub central : statut serveurs, profil, carte, boutique, actus.
 //!
 //! Les appels réseau sont enchaînés un par un (statut → composants → boutique
 //! → actus → icônes) pour ne jamais saturer la bande passante ni les 2 cœurs.
+//! Les endpoints utilisés sont publics : aucune clé n'est requise ici.
 
-use iced::widget::{button, column, container, image, row, scrollable, text, Space};
-use iced::{ContentFit, Element, Length, Task};
+use iced::widget::{column, container, image, row, scrollable, text, Space};
+use iced::{Alignment, ContentFit, Element, Length, Task};
 
 use crate::app::{Page, Shared};
 use crate::core::api::{self, Outcome};
+use crate::core::log::Level;
 use crate::theme::{self, Palette};
-use crate::ui;
+use crate::ui::{self, map};
 
 #[derive(Default)]
 pub struct State {
@@ -38,6 +40,7 @@ pub enum Message {
         bytes: Result<Vec<u8>, String>,
     },
     Nav(Page),
+    Map(map::Message),
 }
 
 pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Message> {
@@ -45,7 +48,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
         Message::Refresh => {
             state.busy = true;
             state.error = None;
-            shared.note(crate::core::log::Level::Net, "synchronisation du hub");
+            shared.note(Level::Net, "synchronisation du hub");
             let api = shared.api.clone();
             Task::perform(api.status(), Message::Status)
         }
@@ -53,20 +56,17 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             state.latency = outcome.ms;
             match outcome.result {
                 Ok(status) => {
-                    state.status = Some(status);
                     shared.note(
-                        crate::core::log::Level::Net,
-                        format!("statut Epic: {} ({} ms)", state.status.as_ref().map(|s| s.summary.as_str()).unwrap_or("?"), outcome.ms),
+                        Level::Net,
+                        format!("statut Epic: {} ({} ms)", status.summary, outcome.ms),
                     );
+                    state.status = Some(status);
                     let api = shared.api.clone();
                     Task::perform(api.components(), Message::Components)
                 }
                 Err(err) => {
-                    state.error = Some(err.clone());
-                    shared.note(
-                        crate::core::log::Level::Error,
-                        format!("statut Epic indisponible: {err}"),
-                    );
+                    shared.note(Level::Error, format!("statut Epic indisponible: {err}"));
+                    state.error = Some(err);
                     state.busy = false;
                     Task::none()
                 }
@@ -83,45 +83,45 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             match outcome.result {
                 Ok(shop) => {
                     shared.note(
-                        crate::core::log::Level::Net,
+                        Level::Net,
                         format!("boutique: {} articles ({} ms)", shop.items.len(), outcome.ms),
                     );
                     state.icons = vec![None; shop.items.len()];
                     state.shop = Some(shop);
                     let profile_task = fetch_profile(shared);
                     let icon_task = load_icon(state, shared, 0);
-                    return Task::batch([
-                        profile_task.map(Message::Profile),
-                        icon_task,
-                    ]);
+                    return Task::batch([profile_task.map(Message::Profile), icon_task]);
                 }
                 Err(err) => {
-                    shared.note(
-                        crate::core::log::Level::Warn,
-                        format!("boutique indisponible: {err}"),
-                    );
+                    shared.note(Level::Warn, format!("boutique indisponible: {err}"));
                     state.error = Some(err);
-                    state.shop = Some(api::Shop::demo());
-                    state.icons = vec![None; state.shop.as_ref().map(|s| s.items.len()).unwrap_or(0)];
-                    let profile_task = fetch_profile(shared);
-                    return profile_task.map(Message::Profile);
+                    state.shop = None;
+                    state.icons.clear();
                 }
             }
+            fetch_profile(shared).map(Message::Profile)
         }
         Message::Profile(outcome) => {
             match outcome {
-                Outcome { result: Ok(profile), ms } => {
+                Outcome {
+                    result: Ok(profile),
+                    ms,
+                } => {
                     shared.note(
-                        crate::core::log::Level::Net,
+                        Level::Net,
                         format!("profil {} chargé ({} ms)", profile.name, ms),
                     );
                     state.profile = Some(profile);
                 }
-                Outcome { result: Err(err), ms } => {
+                Outcome {
+                    result: Err(err),
+                    ms,
+                } => {
                     shared.note(
-                        crate::core::log::Level::Warn,
+                        Level::Warn,
                         format!("profil indisponible après {} ms: {err}", ms),
                     );
+                    state.profile = None;
                 }
             }
             let api = shared.api.clone();
@@ -131,10 +131,8 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             match outcome.result {
                 Ok(news) => state.news = news,
                 Err(err) => {
-                    shared.note(
-                        crate::core::log::Level::Warn,
-                        format!("actus indisponibles: {err}"),
-                    );
+                    shared.note(Level::Warn, format!("actus indisponibles: {err}"));
+                    state.news.clear();
                 }
             }
             state.busy = false;
@@ -149,19 +147,12 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     }
                 }
                 Err(err) => {
-                    shared.note(
-                        crate::core::log::Level::Warn,
-                        format!("icône {index}: {err}"),
-                    );
+                    shared.note(Level::Warn, format!("icône {index}: {err}"));
                 }
             }
             load_icon(state, shared, index + 1)
         }
-        Message::Nav(page) => {
-            // La navigation est interceptée par `App::update`.
-            let _ = page;
-            Task::none()
-        }
+        Message::Nav(_) | Message::Map(_) => Task::none(),
     }
 }
 
@@ -174,41 +165,37 @@ fn fetch_profile(shared: &Shared) -> Task<Outcome<api::PlayerProfile>> {
     Task::perform(api.profile(name), |outcome| outcome)
 }
 
-/// Charge les icônes une par une, plafonné à 12 visuels.
+/// Charge les visuels de boutique un par un, plafonné à 12.
 fn load_icon(state: &State, shared: &Shared, index: usize) -> Task<Message> {
     const MAX_ICONS: usize = 12;
     let Some(shop) = &state.shop else {
         return Task::none();
     };
-    if shop.demo || index >= shop.items.len().min(MAX_ICONS) {
+    if index >= shop.items.len().min(MAX_ICONS) {
         return Task::none();
     }
-    let Some(url) = shop.items[index].icon_url.clone() else {
-        return load_icon_next(state, shared, index);
-    };
-    let api = shared.api.clone();
-    Task::perform(api.grayscale_icon(url), move |bytes| Message::Icon {
-        index,
-        bytes,
-    })
-}
-
-fn load_icon_next(state: &State, shared: &Shared, index: usize) -> Task<Message> {
-    // Pas d'icône pour cet article : on passe au suivant sans requête.
-    let Some(shop) = &state.shop else {
-        return Task::none();
-    };
-    if index + 1 >= shop.items.len().min(12) {
-        return Task::none();
+    match shop.items[index].icon_url.clone() {
+        Some(url) => {
+            let api = shared.api.clone();
+            Task::perform(api.fetch_png(url), move |bytes| Message::Icon {
+                index,
+                bytes,
+            })
+        }
+        None => load_icon(state, shared, index + 1),
     }
-    load_icon(state, shared, index + 1)
 }
 
 // ---------------------------------------------------------------------------
 // Vue
 // ---------------------------------------------------------------------------
 
-pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a, Message> {
+pub fn view<'a>(
+    state: &'a State,
+    shared: &'a Shared,
+    p: Palette,
+    game_map: &'a map::State,
+) -> Element<'a, Message> {
     let scale = shared.scale();
     let online = state
         .status
@@ -231,7 +218,7 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             online,
         ),
         Space::new().width(Length::Fill),
-        ui::dim(
+        ui::hint(
             match (&state.updated_at, state.latency) {
                 (Some(at), ms) => format!("sync {at} · {ms} ms"),
                 (None, _) if state.busy => "SYNCHRONISATION...".to_string(),
@@ -240,85 +227,101 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
             p,
             scale,
         ),
-        Space::new().width(Length::Fixed(8.0)),
-        button(text("RAFRAICHIR").size(10.0).font(theme::MONO_BOLD).color(p.fg()))
-            .padding([5, 10])
-            .style(theme::ghost(p))
-            .on_press(Message::Refresh),
+        Space::new().width(Length::Fixed(10.0)),
+        ui::subtle("RAFRAICHIR", p, Message::Refresh),
     ]
-    .align_y(iced::Alignment::Center);
+    .align_y(Alignment::Center);
 
-    let mut body = column![header, Space::new().height(Length::Fixed(12.0))].spacing(0);
+    let mut body = column![header, Space::new().height(Length::Fixed(14.0))].spacing(0);
 
     if let Some(err) = &state.error {
         body = body.push(
             container(
                 row![
-                    ui::tag("ERREUR", p, false),
-                    text(err).size(10.0).font(theme::MONO).color(p.muted()),
+                    ui::badge("ERREUR API", p, p.danger()),
+                    text(err).size(10.5).font(theme::MONO).color(p.muted()),
                 ]
-                .spacing(8)
-                .align_y(iced::Alignment::Center),
+                .spacing(10)
+                .align_y(Alignment::Center),
             )
-            .padding(8)
+            .padding([8, 12])
             .width(Length::Fill)
             .style(theme::frame(p)),
         );
-        body = body.push(Space::new().height(Length::Fixed(10.0)));
+        body = body.push(Space::new().height(Length::Fixed(12.0)));
     }
 
-    body = body.push(row![
-        container(status_panel(state, p, scale))
-            .width(Length::FillPortion(5))
-            .height(Length::Fill),
-        Space::new().width(Length::Fixed(10.0)),
-        container(profile_panel(state, shared, p, scale))
-            .width(Length::FillPortion(4))
-            .height(Length::Fill),
-        Space::new().width(Length::Fixed(10.0)),
-        container(warmup_panel(p, scale))
-            .width(Length::FillPortion(3))
-            .height(Length::Fill),
-    ]
-    .height(Length::Fixed(190.0)));
+    body = body.push(
+        row![
+            container(status_panel(state, p, scale))
+                .width(Length::FillPortion(5))
+                .height(Length::Fill),
+            Space::new().width(Length::Fixed(14.0)),
+            container(profile_panel(state, shared, p, scale))
+                .width(Length::FillPortion(4))
+                .height(Length::Fill),
+            Space::new().width(Length::Fixed(14.0)),
+            container(session_panel(p, scale))
+                .width(Length::FillPortion(3))
+                .height(Length::Fill),
+        ]
+        .height(Length::Fixed(244.0)),
+    );
 
-    body = body.push(Space::new().height(Length::Fixed(10.0)));
-    body = body.push(row![
-        container(shop_panel(state, p, scale))
-            .width(Length::FillPortion(7))
-            .height(Length::Fill),
-        Space::new().width(Length::Fixed(10.0)),
-        container(news_panel(state, p, scale))
-            .width(Length::FillPortion(5))
-            .height(Length::Fill),
-    ]
-    .height(Length::Fixed(280.0)));
+    body = body.push(Space::new().height(Length::Fixed(14.0)));
+    body = body.push(
+        row![
+            container(map::panel(game_map, p, scale, 150.0, "CARTE DU JOUR").map(Message::Map))
+                .width(Length::FillPortion(7))
+                .height(Length::Fill),
+            Space::new().width(Length::Fixed(14.0)),
+            container(news_panel(state, p, scale))
+                .width(Length::FillPortion(5))
+                .height(Length::Fill),
+        ]
+        .height(Length::Fixed(330.0)),
+    );
+
+    body = body.push(Space::new().height(Length::Fixed(14.0)));
+    body = body.push(shop_panel(state, p, scale));
 
     scrollable(body.width(Length::Fill)).height(Length::Fill).into()
 }
 
 fn status_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message> {
-    let mut list = column![].spacing(5);
+    let mut list = column![].spacing(6);
     if state.components.is_empty() {
-        list = list.push(ui::dim("aucun composant Epic publié", p, scale));
+        list = list.push(ui::hint("aucun composant Epic publié", p, scale));
     }
     for component in state.components.iter().take(6) {
         let ok = component.status == "operational";
         list = list.push(
             row![
-                text(if ok { "■" } else { "□" })
-                    .size(10.0)
-                    .font(theme::MONO_BOLD)
-                    .color(if ok { p.fg() } else { p.muted() }),
+                container(Space::new())
+                    .width(Length::Fixed(8.0))
+                    .height(Length::Fixed(8.0))
+                    .style(move |_| container::Style {
+                        background: Some(if ok { p.positive() } else { p.warning() }.into()),
+                        border: iced::Border {
+                            radius: 999.0.into(),
+                            ..iced::Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
                 text(component.name.as_str())
-                    .size(10.0)
+                    .size(10.5)
                     .font(theme::MONO)
+                    .line_height(theme::LINE)
                     .color(p.fg()),
                 Space::new().width(Length::Fill),
-                ui::tag(component.status.as_str(), p, ok),
+                ui::badge(
+                    component.status.as_str(),
+                    p,
+                    if ok { p.positive() } else { p.warning() },
+                ),
             ]
-            .spacing(7)
-            .align_y(iced::Alignment::Center),
+            .spacing(9)
+            .align_y(Alignment::Center),
         );
     }
 
@@ -334,15 +337,16 @@ fn status_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Mes
                 p,
                 scale,
             ),
-            Space::new().height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(10.0)),
             list,
             Space::new().height(Length::Fixed(10.0)),
             row![
-                ui::dim("ENDPOINT", p, scale),
+                ui::hint("LATENCE", p, scale),
                 Space::new().width(Length::Fill),
                 text(format!("{} ms", state.latency))
-                    .size(11.0)
+                    .size(11.5)
                     .font(theme::MONO_BOLD)
+                    .line_height(theme::LINE)
                     .color(p.fg()),
             ],
         ],
@@ -362,36 +366,37 @@ fn profile_panel<'a>(
         "NON CONFIGURE".to_string()
     };
 
-    let (kd, wins, hours, demo) = match &state.profile {
+    let (kd, wins, hours, meta) = match &state.profile {
         Some(profile) => (
             format!("{:.2}", profile.lifetime.kd),
             format!("{}", profile.lifetime.wins),
             format!("{:.0} h", profile.hours()),
-            profile.demo,
+            "API",
         ),
-        None => ("--".into(), "--".into(), "--".into(), false),
+        None => ("—".into(), "—".into(), "—".into(), "HORS-LIGNE"),
     };
 
     ui::panel(
         column![
-            ui::panel_header("JOUEUR", if demo { "DEMO" } else { "API" }, p, scale),
-            Space::new().height(Length::Fixed(6.0)),
+            ui::panel_header("JOUEUR", meta, p, scale),
+            Space::new().height(Length::Fixed(8.0)),
             text(name)
                 .size(16.0 * scale)
                 .font(theme::MONO_BOLD)
+                .line_height(theme::LINE)
                 .color(p.fg()),
-            ui::dim(
+            ui::hint(
                 format!("region {} · pseudo Epic", shared.settings.region),
                 p,
                 scale,
             ),
-            Space::new().height(Length::Fixed(12.0)),
+            Space::new().height(Length::Fixed(14.0)),
             row![
                 metric("K/D", kd, p, scale),
                 metric("VICTOIRES", wins, p, scale),
                 metric("TEMPS", hours, p, scale),
             ]
-            .spacing(14),
+            .spacing(18),
         ],
         p,
     )
@@ -400,69 +405,55 @@ fn profile_panel<'a>(
 fn metric<'a>(label: &'a str, value: String, p: Palette, scale: f32) -> Element<'a, Message> {
     column![
         text(value)
-            .size(17.0 * scale)
+            .size(19.0 * scale)
             .font(theme::MONO_BOLD)
+            .line_height(theme::LINE)
             .color(p.fg()),
-        ui::dim(label, p, scale),
+        ui::hint(label, p, scale),
     ]
+    .spacing(0)
     .into()
 }
 
-fn warmup_panel<'a>(p: Palette, scale: f32) -> Element<'a, Message> {
+fn session_panel<'a>(p: Palette, scale: f32) -> Element<'a, Message> {
     ui::panel(
         column![
             ui::panel_header("SESSION", "WARM-UP", p, scale),
-            Space::new().height(Length::Fixed(6.0)),
-            ui::dim("Chronomètre, sensibilité, journal.", p, scale),
-            Space::new().height(Length::Fixed(10.0)),
-            button(
-                text("> OUVRIR L'ENTRAINEMENT")
-                    .size(10.0)
-                    .font(theme::MONO_BOLD)
-                    .color(p.fg()),
-            )
-            .padding([6, 8])
-            .width(Length::Fill)
-            .style(theme::ghost(p))
-            .on_press(Message::Nav(Page::Training)),
-            Space::new().height(Length::Fixed(6.0)),
-            button(
-                text("> CONFIG FPS")
-                    .size(10.0)
-                    .font(theme::MONO)
-                    .color(p.fg()),
-            )
-            .padding([6, 8])
-            .width(Length::Fill)
-            .style(theme::ghost(p))
-            .on_press(Message::Nav(Page::Optimizer)),
+            Space::new().height(Length::Fixed(8.0)),
+            ui::hint("Chronomètre, sensibilité, journal.", p, scale),
+            Space::new().height(Length::Fixed(12.0)),
+            ui::subtle("OUVRIR L'ENTRAINEMENT", p, Message::Nav(Page::Training)),
+            Space::new().height(Length::Fixed(8.0)),
+            ui::subtle("CONFIG FPS", p, Message::Nav(Page::Optimizer)),
         ],
         p,
     )
 }
 
 fn shop_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message> {
-    let demo = state.shop.as_ref().map(|s| s.demo).unwrap_or(false);
-    let mut grid = column![].spacing(8);
+    let mut grid = column![].spacing(10);
 
     match &state.shop {
         None => {
-            grid = grid.push(ui::dim("boutique non synchronisée", p, scale));
+            grid = grid.push(ui::hint(
+                if state.busy {
+                    "chargement de la boutique…"
+                } else {
+                    "boutique indisponible pour le moment"
+                },
+                p,
+                scale,
+            ));
         }
         Some(shop) if shop.items.is_empty() => {
-            grid = grid.push(ui::dim("aucun article renvoyé par l'API", p, scale));
+            grid = grid.push(ui::hint("aucun article renvoyé par l'API", p, scale));
         }
         Some(shop) => {
-            let items: Vec<&api::ShopItem> = shop.items.iter().take(9).collect();
-            for chunk in items.chunks(3) {
-                let mut line = row![].spacing(8);
-                for item in chunk {
-                    let index = shop
-                        .items
-                        .iter()
-                        .position(|candidate| std::ptr::eq(candidate, *item))
-                        .unwrap_or(0);
-                    line = line.push(tile(item, state.icons.get(index), p, scale));
+            let items: Vec<(usize, &api::ShopItem)> = shop.items.iter().enumerate().take(8).collect();
+            for chunk in items.chunks(4) {
+                let mut line = row![].spacing(10);
+                for (index, item) in chunk {
+                    line = line.push(tile(item, state.icons.get(*index), p, scale));
                 }
                 grid = grid.push(line);
             }
@@ -473,19 +464,15 @@ fn shop_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
         column![
             ui::panel_header(
                 "BOUTIQUE DU JOUR",
-                if demo {
-                    "DEMO / HORS-LIGNE"
-                } else {
-                    state
-                        .shop
-                        .as_ref()
-                        .map(|shop| shop.date.as_str())
-                        .unwrap_or("FORTNITE-API")
-                },
+                state
+                    .shop
+                    .as_ref()
+                    .map(|shop| shop.date.as_str())
+                    .unwrap_or("fortnite-api"),
                 p,
                 scale,
             ),
-            Space::new().height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(10.0)),
             grid,
         ],
         p,
@@ -499,61 +486,72 @@ fn tile<'a>(
     scale: f32,
 ) -> Element<'a, Message> {
     let preview: Element<'a, Message> = match handle.and_then(|h| h.as_ref()) {
-        Some(handle) => image(handle.clone())
+        Some(handle) => container(
+            image(handle.clone())
+                .width(Length::Fill)
+                .height(Length::Fixed(96.0))
+                .content_fit(ContentFit::Contain),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(96.0))
+        .center_x(Length::Fill)
+        .center_y(Length::Fixed(96.0))
+        .into(),
+        None => container(ui::hint("…", p, scale))
             .width(Length::Fill)
-            .height(Length::Fixed(74.0))
-            .content_fit(ContentFit::Contain)
-            .into(),
-        None => container(ui::dim("[  ]", p, scale))
-            .width(Length::Fill)
-            .height(Length::Fixed(74.0))
+            .height(Length::Fixed(96.0))
             .center_x(Length::Fill)
-            .center_y(Length::Fixed(74.0))
-            .style(theme::bare(p))
+            .center_y(Length::Fixed(96.0))
+            .style(theme::elevated(p))
             .into(),
     };
 
     container(
         column![
             preview,
+            Space::new().height(Length::Fixed(6.0)),
             text(item.name.as_str())
-                .size(9.5)
-                .font(theme::MONO)
+                .size(10.0)
+                .font(theme::MONO_MEDIUM)
+                .line_height(theme::LINE)
                 .color(p.fg())
                 .width(Length::Fill),
-            ui::dim(item.rarity.as_str(), p, 9.0),
             row![
                 text(if item.regular > item.price {
-                    format!("{} V (-{})", item.price, item.regular - item.price)
+                    format!("{} V · -{}", item.price, item.regular - item.price)
                 } else {
                     format!("{} V", item.price)
                 })
-                .size(9.5)
+                .size(10.5)
                 .font(theme::MONO_BOLD)
-                .color(p.fg()),
+                .line_height(theme::LINE)
+                .color(p.accent()),
                 Space::new().width(Length::Fill),
-                ui::tag(item.kind.as_str(), p, false),
+                ui::tag(
+                    format!("{} · {}", item.kind, item.rarity),
+                    p,
+                    false,
+                ),
             ]
-            .align_y(iced::Alignment::Center),
+            .align_y(Alignment::Center),
         ]
-        .spacing(5),
+        .spacing(4),
     )
-    .padding(6)
+    .padding(10)
     .width(Length::FillPortion(1))
     .style(theme::frame(p))
     .into()
 }
 
 fn news_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message> {
-    let mut list = column![].spacing(6);
+    let mut list = column![].spacing(10);
     if state.news.is_empty() {
-        list = list.push(ui::dim(
-            "Notes de patch non disponibles (clé API requise).",
-            p,
-            scale,
-        ));
-        list = list.push(ui::dim(
-            "Renseigner la clé dans PARAMETRES > COMPTE.",
+        list = list.push(ui::hint(
+            if state.busy {
+                "chargement des notes de patch…"
+            } else {
+                "aucune note de patch renvoyée par l'API"
+            },
             p,
             scale,
         ));
@@ -562,25 +560,25 @@ fn news_panel<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messa
         list = list.push(
             column![
                 row![
-                    text("■").size(7.0).font(theme::MONO).color(p.fg()),
-                    text(item.title.as_str())
-                        .size(10.0)
-                        .font(theme::MONO_BOLD)
-                        .color(p.fg()),
                     ui::tag(item.tag.as_str(), p, false),
+                    text(item.title.as_str())
+                        .size(10.5)
+                        .font(theme::MONO_BOLD)
+                        .line_height(theme::LINE)
+                        .color(p.fg()),
                 ]
-                .spacing(6)
-                .align_y(iced::Alignment::Center),
-                ui::dim(item.body.replace(['\n', '\r'], " "), p, scale * 0.95),
+                .spacing(8)
+                .align_y(Alignment::Center),
+                ui::hint(item.body.replace(['\n', '\r'], " "), p, scale * 0.95),
             ]
-            .spacing(2),
+            .spacing(3),
         );
     }
 
     ui::panel(
         column![
             ui::panel_header("CHANGELOG", "OFFICIEL", p, scale),
-            Space::new().height(Length::Fixed(8.0)),
+            Space::new().height(Length::Fixed(10.0)),
             scrollable(list).height(Length::Fill),
         ],
         p,

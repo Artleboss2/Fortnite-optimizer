@@ -1,10 +1,10 @@
 //! Fortnite Tracker Hub : recherche, agrégats, armes, comparateur, temps de jeu.
 
-use iced::widget::{button, canvas, column, container, row, scrollable, text, text_input, Space};
-use iced::{mouse, Element, Length, Rectangle, Task, Theme};
+use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::{Element, Length, Task};
 
 use crate::app::{Page, Shared};
-use crate::core::api::{self, Outcome, Overall, PlayerProfile};
+use crate::core::api::{Outcome, Overall, PlayerProfile};
 use crate::theme::{self, Palette};
 use crate::ui;
 
@@ -116,25 +116,17 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                         crate::core::log::Level::Net,
                         format!("profil {} · {} ms", profile.name, outcome.ms),
                     );
-                    if profile.demo {
-                        shared.note(
-                            crate::core::log::Level::Warn,
-                            "profil de démonstration (clé API absente)",
-                        );
-                    }
                     state.error = None;
                     state.profile = Some(profile);
                 }
                 Err(err) => {
-                    // Sans clé API, on affiche explicitement un jeu de démo exportable.
+                    // Aucune donnée inventée : l'erreur de l'API est affichée telle quelle.
                     shared.note(
                         crate::core::log::Level::Warn,
                         format!("profil indisponible: {err}"),
                     );
                     state.error = Some(err);
-                    if shared.settings.api_key().is_none() {
-                        state.profile = Some(PlayerProfile::demo(&state.query));
-                    }
+                    state.profile = None;
                 }
             }
             Task::none()
@@ -282,12 +274,7 @@ fn stats_tab<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messag
 
     let left = ui::panel(
         column![
-            ui::panel_header(
-                "CARRIERE",
-                if profile.demo { "DEMO" } else { "API" },
-                p,
-                scale
-            ),
+            ui::panel_header("CARRIERE", "API", p, scale),
             Space::new().height(Length::Fixed(6.0)),
             text(profile.name.as_str())
                 .size(18.0 * scale)
@@ -341,16 +328,33 @@ fn stats_tab<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Messag
             mode_row("SOLO", &profile.solo, p),
             mode_row("DUO", &profile.duo, p),
             mode_row("SQUAD", &profile.squad, p),
+            Space::new().height(Length::Fixed(14.0)),
+            ui::panel_header("RATIO PAR MODE", "K/D REEL", p, scale),
+            Space::new().height(Length::Fixed(8.0)),
+            ui::bar_row(
+                "SOLO",
+                (profile.solo.kd as f32 / 3.0).min(1.0),
+                format!("{:.2}", profile.solo.kd),
+                p,
+            ),
+            ui::bar_row(
+                "DUO",
+                (profile.duo.kd as f32 / 3.0).min(1.0),
+                format!("{:.2}", profile.duo.kd),
+                p,
+            ),
+            ui::bar_row(
+                "SQUAD",
+                (profile.squad.kd as f32 / 3.0).min(1.0),
+                format!("{:.2}", profile.squad.kd),
+                p,
+            ),
             Space::new().height(Length::Fixed(10.0)),
             ui::dim(
                 "Les totaux proviennent de l'API publique (agrégats, pas de liste de matchs).",
                 p,
                 scale * 0.9,
             ),
-            Space::new().height(Length::Fixed(12.0)),
-            ui::panel_header("PROGRESSION SAISON", "PROJECTION", p, scale),
-            Space::new().height(Length::Fixed(6.0)),
-            chart(state, p, scale),
         ],
         p,
     );
@@ -455,130 +459,6 @@ fn pair<'a>(label: &'a str, value: String, p: Palette, scale: f32) -> Element<'a
         ui::dim(label, p, scale * 0.9),
     ]
     .into()
-}
-
-fn chart<'a>(state: &'a State, p: Palette, scale: f32) -> Element<'a, Message> {
-    let series = state
-        .profile
-        .as_ref()
-        .map(api::season_series)
-        .unwrap_or_default();
-
-    let labels: Vec<String> = series.iter().map(|(label, _)| label.clone()).collect();
-
-    let canvas = canvas(SeasonChart {
-        series,
-        fg: p.fg(),
-        muted: p.border(),
-    })
-    .width(Length::Fill)
-    .height(Length::Fixed(140.0));
-
-    let mut legend = row![].spacing(0);
-    for label in labels {
-        legend = legend.push(
-            container(
-                text(label)
-                    .size(8.5)
-                    .font(theme::MONO)
-                    .color(p.muted()),
-            )
-            .width(Length::FillPortion(1))
-            .align_x(iced::Alignment::Center),
-        );
-    }
-
-    column![canvas, legend, ui::dim("Projection linéaire — pas d'historique officiel par saison.", p, scale * 0.85)].spacing(4).into()
-}
-
-struct SeasonChart {
-    series: Vec<(String, f32)>,
-    fg: iced::Color,
-    muted: iced::Color,
-}
-
-impl canvas::Program<Message> for SeasonChart {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &iced::Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        if self.series.len() < 2 {
-            return vec![frame.into_geometry()];
-        }
-
-        let pad_left = 6.0;
-        let pad_right = 6.0;
-        let pad_top = 8.0;
-        let pad_bottom = 6.0;
-        let width = (bounds.width - pad_left - pad_right).max(1.0);
-        let height = (bounds.height - pad_top - pad_bottom).max(1.0);
-
-        let max = self
-            .series
-            .iter()
-            .map(|(_, value)| *value)
-            .fold(0.0_f32, f32::max)
-            .max(1.0);
-
-        // Grille : 4 lignes horizontales discrètes.
-        for step in 0..=4 {
-            let y = pad_top + height - (height * step as f32 / 4.0);
-            let path = canvas::Path::line(
-                iced::Point::new(pad_left, y),
-                iced::Point::new(pad_left + width, y),
-            );
-            frame.stroke(
-                &path,
-                canvas::Stroke {
-                    style: canvas::Style::Solid(self.muted),
-                    width: 1.0,
-                    ..canvas::Stroke::default()
-                },
-            );
-        }
-
-        let count = self.series.len();
-        let point = |index: usize, value: f32| {
-            let x = pad_left + width * index as f32 / (count - 1) as f32;
-            let y = pad_top + height - (value / max) * height;
-            iced::Point::new(x, y)
-        };
-
-        let line = canvas::Path::new(|builder| {
-            let (_, first) = &self.series[0];
-            builder.move_to(point(0, *first));
-            for (index, (_, value)) in self.series.iter().enumerate().skip(1) {
-                builder.line_to(point(index, *value));
-            }
-        });
-        frame.stroke(
-            &line,
-            canvas::Stroke {
-                style: canvas::Style::Solid(self.fg),
-                width: 1.0,
-                ..canvas::Stroke::default()
-            },
-        );
-
-        // Points carrés, conformes au thème.
-        for (index, (_, value)) in self.series.iter().enumerate() {
-            let center = point(index, *value);
-            let square = canvas::Path::rectangle(
-                iced::Point::new(center.x - 2.0, center.y - 2.0),
-                iced::Size::new(4.0, 4.0),
-            );
-            frame.fill(&square, self.fg);
-        }
-
-        vec![frame.into_geometry()]
-    }
 }
 
 fn playtime_panel<'a>(

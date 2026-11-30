@@ -124,10 +124,17 @@ pub fn view<'a>(state: &'a State, shared: &'a Shared, p: Palette) -> Element<'a,
         column![
             field("PSEUDO EPIC", &draft.epic_name, Message::EpicName, p, scale),
             field("REGION", &draft.region, Message::Region, p, scale),
-            field_masked("CLE API FORTNITE-API", &draft.api_key, Message::ApiKey, p, scale),
+            field_masked(
+                "CLE API FORTNITE-API (VIDE = CLE DU DEPOT)",
+                &draft.api_key,
+                Message::ApiKey,
+                p,
+                scale,
+            ),
             ui::dim(
-                "Facultative : boutique, actus, carte et statut Epic fonctionnent sans clé. \
-                 Seules les statistiques de joueur l'exigent (clé gratuite sur fortnite-api.com).",
+                "Boutique, actus, carte et statut Epic fonctionnent sans clé. Les statistiques \
+                 de joueur utilisent la clé versionnée dans assets/fortnite_api_key.txt ; \
+                 une clé saisie ici la remplace.",
                 p,
                 scale,
             ),

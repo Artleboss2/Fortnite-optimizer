@@ -25,7 +25,6 @@ pub const APP_DIR: &str = "fort_core";
 pub struct Hotkeys {
     pub timer: String,
     pub tracker: String,
-    pub console: String,
 }
 
 impl Default for Hotkeys {
@@ -33,7 +32,6 @@ impl Default for Hotkeys {
         Self {
             timer: "F1".into(),
             tracker: "F2".into(),
-            console: "F12".into(),
         }
     }
 }
@@ -43,11 +41,6 @@ impl Default for Hotkeys {
 pub struct AppSettings {
     pub epic_name: String,
     pub region: String,
-    /// Clé API fortnite-api.com (facultative). Jamais journalisée.
-    pub api_key: String,
-    /// Jeton GitHub en lecture seule, utilisé uniquement pour les mises à jour
-    /// si le dépôt est privé. Jamais journalisé.
-    pub github_token: String,
     pub inverted: bool,
     pub font_scale: u16,
     /// Chemin forcé vers GameUserSettings.ini (vide = auto-détection).
@@ -62,8 +55,6 @@ impl Default for AppSettings {
         Self {
             epic_name: String::new(),
             region: "EU".into(),
-            api_key: String::new(),
-            github_token: String::new(),
             inverted: false,
             font_scale: 100,
             ini_path: String::new(),
@@ -99,25 +90,6 @@ impl AppSettings {
         let raw = toml::to_string_pretty(self)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         fs::write(settings_path(), raw)
-    }
-
-    pub fn api_key(&self) -> Option<String> {
-        let trimmed = self.api_key.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    }
-
-    /// Jeton GitHub facultatif (lecture des releases d'un dépôt privé).
-    pub fn github_token(&self) -> Option<String> {
-        let trimmed = self.github_token.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
     }
 
     /// Échelle typographique appliquée aux tailles de police (100-125 %).
@@ -279,6 +251,122 @@ pub fn backup_file(raw: &str, label: &str) -> io::Result<PathBuf> {
 }
 
 // ---------------------------------------------------------------------------
+// Résolution (stretched res)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy)]
+pub struct ResolutionPreset {
+    pub label: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub stretched: bool,
+}
+
+/// Résolutions proposées dans la page CONFIG.
+pub const RESOLUTIONS: &[ResolutionPreset] = &[
+    ResolutionPreset {
+        label: "1920×1080",
+        width: 1920,
+        height: 1080,
+        stretched: false,
+    },
+    ResolutionPreset {
+        label: "1728×1080",
+        width: 1728,
+        height: 1080,
+        stretched: true,
+    },
+    ResolutionPreset {
+        label: "1600×1080",
+        width: 1600,
+        height: 1080,
+        stretched: true,
+    },
+    ResolutionPreset {
+        label: "1440×1080",
+        width: 1440,
+        height: 1080,
+        stretched: true,
+    },
+    ResolutionPreset {
+        label: "1280×960",
+        width: 1280,
+        height: 960,
+        stretched: true,
+    },
+];
+
+/// Réécrit la résolution de `GameUserSettings.ini` en conservant tout le reste.
+///
+/// Passe en plein écran exclusif (nécessaire pour que le étirement s'applique)
+/// et met à jour la résolution confirmée au dernier lancement.
+pub fn set_resolution(raw: &str, width: u32, height: u32) -> String {
+    const SECTION: &str = "[/Script/Engine.GameUserSettings]";
+    let updates: [(&str, String); 5] = [
+        ("ResolutionSizeX", width.to_string()),
+        ("ResolutionSizeY", height.to_string()),
+        ("LastUserConfirmedResolutionSizeX", width.to_string()),
+        ("LastUserConfirmedResolutionSizeY", height.to_string()),
+        ("FullscreenMode", "0".to_string()),
+    ];
+
+    let mut lines: Vec<String> = raw.lines().map(|line| line.to_string()).collect();
+    let Some(start) = lines
+        .iter()
+        .position(|line| line.trim().eq_ignore_ascii_case(SECTION))
+    else {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(SECTION.to_string());
+        for (key, value) in &updates {
+            lines.push(format!("{key}={value}"));
+        }
+        lines.push(String::new());
+        return lines.join("\n");
+    };
+
+    let end = lines[start + 1..]
+        .iter()
+        .position(|line| {
+            let trimmed = line.trim();
+            trimmed.starts_with('[') && trimmed.ends_with(']')
+        })
+        .map(|offset| start + 1 + offset)
+        .unwrap_or(lines.len());
+
+    let mut missing: Vec<&str> = updates.iter().map(|(key, _)| *key).collect();
+    for line in lines.iter_mut().take(end).skip(start + 1) {
+        let Some((key, _)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().to_string();
+        let Some((_, value)) = updates
+            .iter()
+            .find(|(candidate, _)| candidate.eq_ignore_ascii_case(&key))
+        else {
+            continue;
+        };
+        *line = format!("{key}={value}");
+        missing.retain(|pending| !pending.eq_ignore_ascii_case(&key));
+    }
+
+    let mut insert_at = end;
+    for key in missing {
+        if let Some((_, value)) = updates.iter().find(|(candidate, _)| *candidate == key) {
+            lines.insert(insert_at, format!("{key}={value}"));
+            insert_at += 1;
+        }
+    }
+
+    let mut out = lines.join("\n");
+    if raw.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
 // Guide des réglages
 // ---------------------------------------------------------------------------
 
@@ -365,3 +453,31 @@ pub const GUIDE: &[GuideRow] = &[
         why: "Résolution stable, pas de pompage d'échelle.",
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolution_rewrites_only_known_keys() {
+        let raw = "[/Script/Engine.GameUserSettings]\nResolutionSizeX=1920\nResolutionSizeY=1080\nbUseVSync=True\n[/Script/Engine.RendererSettings]\nResolutionSizeX=1\n";
+        let out = set_resolution(raw, 1440, 1080);
+        assert!(out.contains("ResolutionSizeX=1440"));
+        assert!(out.contains("ResolutionSizeY=1080"));
+        assert!(out.contains("LastUserConfirmedResolutionSizeX=1440"));
+        assert!(out.contains("LastUserConfirmedResolutionSizeY=1080"));
+        assert!(out.contains("FullscreenMode=0"));
+        assert!(out.contains("bUseVSync=True"));
+        // L'autre section n'est pas touchée.
+        assert!(out.contains("[/Script/Engine.RendererSettings]\nResolutionSizeX=1"));
+        assert!(out.ends_with('\n'));
+    }
+
+    #[test]
+    fn resolution_adds_missing_section() {
+        let out = set_resolution("[Core.System]\nPaths=..", 1600, 1080);
+        assert!(out.contains("[/Script/Engine.GameUserSettings]"));
+        assert!(out.contains("ResolutionSizeX=1600"));
+        assert!(out.contains("[Core.System]"));
+    }
+}

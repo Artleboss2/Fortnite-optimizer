@@ -117,16 +117,14 @@ fn client() -> Result<reqwest::Client, String> {
 }
 
 /// Renvoie `Some(release)` si une version plus récente que `current` existe.
-pub async fn check(current: &str, token: Option<String>) -> Result<Option<Release>, String> {
+pub async fn check(current: &str) -> Result<Option<Release>, String> {
     let http = client()?;
-    let mut request = http
+    // Dépôt public : aucune authentification nécessaire.
+    let request = http
         .get(format!(
             "https://api.github.com/repos/{REPO}/releases/latest"
         ))
         .header("Accept", "application/vnd.github+json");
-    if let Some(token) = token.as_deref().filter(|t| !t.trim().is_empty()) {
-        request = request.bearer_auth(token.trim());
-    }
 
     let response = request.send().await.map_err(|e| format!("réseau: {e}"))?;
     let status = response.status();
@@ -181,19 +179,16 @@ fn pick_asset(assets: &[GithubAsset]) -> Option<&GithubAsset> {
 
 /// Télécharge puis installe la release. En cas de succès, l'application doit
 /// se fermer : le nouveau binaire (ou l'installeur) prend le relais.
-pub async fn install(release: &Release, token: Option<String>) -> Result<String, String> {
+pub async fn install(release: &Release) -> Result<String, String> {
     let asset = release
         .asset
         .as_ref()
         .ok_or_else(|| "aucun binaire compatible dans cette release".to_string())?;
 
     let http = client()?;
-    let mut request = http
+    let request = http
         .get(&asset.url)
         .header("Accept", "application/octet-stream");
-    if let Some(token) = token.as_deref().filter(|t| !t.trim().is_empty()) {
-        request = request.bearer_auth(token.trim());
-    }
 
     let response = request
         .send()

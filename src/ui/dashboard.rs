@@ -25,17 +25,21 @@ pub struct State {
     pub latency: u128,
     pub error: Option<String>,
     pub updated_at: Option<String>,
+    /// Génération de synchronisation : les réponses d'un cycle précédent sont
+    /// ignorées, elles ne peuvent donc pas écraser l'état courant.
+    pub run: u64,
 }
 
 #[derive(Debug, Clone)]
 pub enum Message {
     Refresh,
-    Status(Outcome<api::ServerStatus>),
-    Components(Outcome<Vec<api::Component>>),
-    Shop(Outcome<api::Shop>),
-    Profile(Outcome<api::PlayerProfile>),
-    News(Outcome<Vec<api::NewsItem>>),
+    Status(u64, Outcome<api::ServerStatus>),
+    Components(u64, Outcome<Vec<api::Component>>),
+    Shop(u64, Outcome<api::Shop>),
+    Profile(u64, Outcome<api::PlayerProfile>),
+    News(u64, Outcome<Vec<api::NewsItem>>),
     Icon {
+        run: u64,
         index: usize,
         image: Result<image::Handle, String>,
     },
@@ -44,15 +48,33 @@ pub enum Message {
 }
 
 pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Message> {
+    // Course : une réponse d'un cycle précédent ne doit jamais écraser l'état
+    // du cycle en cours (statut, boutique, icônes, actus).
+    match &message {
+        Message::Status(run, _)
+        | Message::Components(run, _)
+        | Message::Shop(run, _)
+        | Message::Profile(run, _)
+        | Message::News(run, _) => {
+            if *run != state.run {
+                return Task::none();
+            }
+        }
+        Message::Icon { run, .. } if *run != state.run => return Task::none(),
+        _ => {}
+    }
+
     match message {
         Message::Refresh => {
+            state.run += 1;
+            let run = state.run;
             state.busy = true;
             state.error = None;
             shared.note(Level::Net, "synchronisation du hub");
             let api = shared.api.clone();
-            Task::perform(api.status(), Message::Status)
+            Task::perform(api.status(), move |outcome| Message::Status(run, outcome))
         }
-        Message::Status(outcome) => {
+        Message::Status(run, outcome) => {
             state.latency = outcome.ms;
             match outcome.result {
                 Ok(status) => {
@@ -62,7 +84,9 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     );
                     state.status = Some(status);
                     let api = shared.api.clone();
-                    Task::perform(api.components(), Message::Components)
+                    Task::perform(api.components(), move |outcome| {
+                        Message::Components(run, outcome)
+                    })
                 }
                 Err(err) => {
                     shared.note(Level::Error, format!("statut Epic indisponible: {err}"));
@@ -72,14 +96,14 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                 }
             }
         }
-        Message::Components(outcome) => {
+        Message::Components(run, outcome) => {
             if let Ok(components) = outcome.result {
                 state.components = components;
             }
             let api = shared.api.clone();
-            Task::perform(api.shop(), Message::Shop)
+            Task::perform(api.shop(), move |outcome| Message::Shop(run, outcome))
         }
-        Message::Shop(outcome) => {
+        Message::Shop(run, outcome) => {
             match outcome.result {
                 Ok(shop) => {
                     shared.note(
@@ -88,9 +112,14 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     );
                     state.icons = vec![None; shop.items.len()];
                     state.shop = Some(shop);
-                    let profile_task = fetch_profile(shared);
-                    let icon_task = load_icon(state, shared, 0);
-                    return Task::batch([profile_task.map(Message::Profile), icon_task]);
+                    let api = shared.api.clone();
+                    // Profil, actus et vignettes partent ensemble : plus aucune
+                    // étape ne peut rester bloquée si un pseudo est absent.
+                    return Task::batch([
+                        fetch_profile(shared, run),
+                        load_icon(state, shared, run, 0),
+                        Task::perform(api.news(), move |outcome| Message::News(run, outcome)),
+                    ]);
                 }
                 Err(err) => {
                     shared.note(Level::Warn, format!("boutique indisponible: {err}"));
@@ -99,9 +128,13 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     state.icons.clear();
                 }
             }
-            fetch_profile(shared).map(Message::Profile)
+            let api = shared.api.clone();
+            Task::batch([
+                fetch_profile(shared, run),
+                Task::perform(api.news(), move |outcome| Message::News(run, outcome)),
+            ])
         }
-        Message::Profile(outcome) => {
+        Message::Profile(_, outcome) => {
             match outcome {
                 Outcome {
                     result: Ok(profile),
@@ -124,10 +157,9 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     state.profile = None;
                 }
             }
-            let api = shared.api.clone();
-            Task::perform(api.news(), Message::News)
+            Task::none()
         }
-        Message::News(outcome) => {
+        Message::News(_, outcome) => {
             match outcome.result {
                 Ok(news) => state.news = news,
                 Err(err) => {
@@ -139,7 +171,7 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             state.updated_at = Some(crate::core::hms(crate::core::unix_now()));
             Task::none()
         }
-        Message::Icon { index, image } => {
+        Message::Icon { run, index, image } => {
             match image {
                 Ok(handle) => {
                     if let Some(slot) = state.icons.get_mut(index) {
@@ -150,23 +182,25 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     shared.note(Level::Warn, format!("icône {index}: {err}"));
                 }
             }
-            load_icon(state, shared, index + 1)
+            load_icon(state, shared, run, index + 1)
         }
         Message::Nav(_) | Message::Map(_) => Task::none(),
     }
 }
 
-fn fetch_profile(shared: &Shared) -> Task<Outcome<api::PlayerProfile>> {
+fn fetch_profile(shared: &Shared, run: u64) -> Task<Message> {
     let name = shared.settings.epic_name.trim().to_string();
     let api = shared.api.clone();
     if name.is_empty() {
         return Task::none();
     }
-    Task::perform(api.profile(name), |outcome| outcome)
+    Task::perform(api.profile(name), move |outcome| {
+        Message::Profile(run, outcome)
+    })
 }
 
 /// Charge les visuels de boutique un par un (boutique complète).
-fn load_icon(state: &State, shared: &Shared, index: usize) -> Task<Message> {
+fn load_icon(state: &State, shared: &Shared, run: u64, index: usize) -> Task<Message> {
     const MAX_ICONS: usize = 80;
     let Some(shop) = &state.shop else {
         return Task::none();
@@ -178,11 +212,17 @@ fn load_icon(state: &State, shared: &Shared, index: usize) -> Task<Message> {
         Some(url) => {
             let api = shared.api.clone();
             Task::perform(
-                async move { api.fetch_png(url, 256).await.and_then(ui::decode_image) },
-                move |image| Message::Icon { index, image },
+                async move {
+                    let bytes = api.fetch_png(url, 256).await?;
+                    // Décodage hors du runtime : aucun worker Tokio immobilisé.
+                    crate::core::blocking(move || ui::decode_image(bytes))
+                        .await
+                        .and_then(|decoded| decoded)
+                },
+                move |image| Message::Icon { run, index, image },
             )
         }
-        None => load_icon(state, shared, index + 1),
+        None => load_icon(state, shared, run, index + 1),
     }
 }
 

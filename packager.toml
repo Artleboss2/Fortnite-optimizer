@@ -13,7 +13,7 @@
 name = "fort_core"
 product-name = "FORT_CORE"
 identifier = "com.artleboss.fortcore"
-version = "1.2.3"
+version = "1.2.4"
 description = "Poste de commandement Fortnite : tracker, boutique, optimisation INI, entraînement."
 long-description = """
 FORT_CORE regroupe le suivi de statistiques Fortnite, la boutique du jour,

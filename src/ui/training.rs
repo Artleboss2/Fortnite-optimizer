@@ -26,6 +26,8 @@ pub struct State {
     pub copied: Option<&'static str>,
     pub journal: text_editor::Content,
     pub journal_saved: bool,
+    /// Numéro de la dernière frappe : sert à ne sauvegarder qu'une fois.
+    pub journal_rev: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +101,7 @@ pub enum Message {
     Filter(MapFilter),
     Copy(&'static str),
     Journal(text_editor::Action),
+    JournalCommit(u64),
     JournalSaved,
 }
 
@@ -116,6 +119,7 @@ impl State {
             copied: None,
             journal: text_editor::Content::with_text(&store.doc()),
             journal_saved: true,
+            journal_rev: 0,
         }
     }
 
@@ -188,11 +192,26 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
         Message::Journal(action) => {
             state.journal.perform(action);
             state.journal_saved = false;
+            state.journal_rev += 1;
+            let rev = state.journal_rev;
+            // Écriture différée : plus une I/O SQLite par caractère.
+            Task::perform(
+                async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    rev
+                },
+                Message::JournalCommit,
+            )
+        }
+        Message::JournalCommit(rev) => {
+            if rev != state.journal_rev {
+                return Task::none();
+            }
             let body = state.journal.text();
             let store: Arc<Store> = shared.store.clone();
             Task::perform(
                 async move {
-                    let _ = tokio::task::spawn_blocking(move || store.save_doc(&body)).await;
+                    let _ = crate::core::blocking(move || store.save_doc(&body)).await;
                 },
                 |_| Message::JournalSaved,
             )

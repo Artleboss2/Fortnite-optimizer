@@ -40,6 +40,9 @@ pub struct State {
     pub compare: Option<PlayerProfile>,
     pub compare_error: Option<String>,
     pub manual_hours: String,
+    /// Générations de requête : une réponse périmée est ignorée.
+    search_run: u64,
+    compare_run: u64,
 }
 
 impl Default for State {
@@ -55,6 +58,8 @@ impl Default for State {
             compare: None,
             compare_error: None,
             manual_hours: String::new(),
+            search_run: 0,
+            compare_run: 0,
         }
     }
 }
@@ -67,11 +72,11 @@ pub enum Action {
 pub enum Message {
     Query(String),
     Search,
-    Profile(Outcome<PlayerProfile>),
+    Profile(u64, Outcome<PlayerProfile>),
     Tab(Tab),
     CompareQuery(String),
     Compare,
-    Compared(Outcome<PlayerProfile>),
+    Compared(u64, Outcome<PlayerProfile>),
     Hours(String),
     Nav(Page),
 }
@@ -84,6 +89,13 @@ pub fn action(message: &Message) -> Option<Action> {
 }
 
 pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Message> {
+    // Course : ignorer la réponse d'une recherche remplacée entre-temps.
+    match &message {
+        Message::Profile(run, _) if *run != state.search_run => return Task::none(),
+        Message::Compared(run, _) if *run != state.compare_run => return Task::none(),
+        _ => {}
+    }
+
     match message {
         Message::Query(value) => {
             state.query = value;
@@ -104,10 +116,14 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             state.query = name.clone();
             shared
                 .note(crate::core::log::Level::Net, format!("recherche joueur {name}"));
+            state.search_run += 1;
+            let run = state.search_run;
             let api = shared.api.clone();
-            Task::perform(api.profile(name), Message::Profile)
+            Task::perform(api.profile(name), move |outcome| {
+                Message::Profile(run, outcome)
+            })
         }
-        Message::Profile(outcome) => {
+        Message::Profile(_, outcome) => {
             state.busy = false;
             state.latency = outcome.ms;
             match outcome.result {
@@ -150,10 +166,14 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                 return Task::none();
             }
             state.compare_error = None;
+            state.compare_run += 1;
+            let run = state.compare_run;
             let api = shared.api.clone();
-            Task::perform(api.profile(name), Message::Compared)
+            Task::perform(api.profile(name), move |outcome| {
+                Message::Compared(run, outcome)
+            })
         }
-        Message::Compared(outcome) => {
+        Message::Compared(_, outcome) => {
             match outcome.result {
                 Ok(profile) => {
                     state.compare_error = None;

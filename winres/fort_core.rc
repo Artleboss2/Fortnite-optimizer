@@ -1,11 +1,13 @@
-// Ressources Windows de FORT_CORE.
-// Compilé par build.rs via embed-resource (windres / rc.exe).
+// Gabarit des ressources Windows de FORT_CORE.
+// Compilé par build.rs via embed-resource (windres / rc.exe), qui remplace
+// @VERSION_NUMERIC@ (1,2,4,0) et @VERSION_DOTTED@ (1.2.4.0) par la version
+// de Cargo.toml : la version affichée ne peut plus rester figée.
 
 1 ICON "assets/icons/app_icon.ico"
 
 1 VERSIONINFO
-FILEVERSION    1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION    @VERSION_NUMERIC@
+PRODUCTVERSION @VERSION_NUMERIC@
 FILEFLAGSMASK  0x3fL
 FILEFLAGS      0x0L
 FILEOS         0x40004L
@@ -18,12 +20,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Artleboss2"
             VALUE "FileDescription",  "FORT_CORE - Command Center"
-            VALUE "FileVersion",      "1.0.0.0"
+            VALUE "FileVersion",      "@VERSION_DOTTED@"
             VALUE "InternalName",     "fort_core"
             VALUE "LegalCopyright",   "MIT - Allo sous SIL OFL 1.1"
             VALUE "OriginalFilename", "fort_core.exe"
             VALUE "ProductName",      "FORT_CORE"
-            VALUE "ProductVersion",   "1.0.0.0"
+            VALUE "ProductVersion",   "@VERSION_DOTTED@"
         END
     END
     BLOCK "VarFileInfo"

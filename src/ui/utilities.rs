@@ -17,6 +17,8 @@ pub struct State {
     pub quests: Vec<Quest>,
     pub notes: text_editor::Content,
     pub notes_saved: bool,
+    /// Numéro de la dernière frappe : sert à ne sauvegarder qu'une fois.
+    pub notes_rev: u64,
     pub keypad: String,
     pub keypad_result: String,
     pub level: String,
@@ -46,6 +48,7 @@ impl State {
             quests,
             notes: text_editor::Content::with_text(&store.kv_get("notes").unwrap_or_default()),
             notes_saved: true,
+            notes_rev: 0,
             keypad: String::new(),
             keypad_result: String::from("0"),
             level: "100".into(),
@@ -77,6 +80,7 @@ pub enum Message {
     ToggleQuest(usize),
     ResetQuests,
     Notes(text_editor::Action),
+    NotesCommit(u64),
     NotesSaved,
     QuestsSaved,
     Key(char),
@@ -106,12 +110,27 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
         Message::Notes(action) => {
             state.notes.perform(action);
             state.notes_saved = false;
+            state.notes_rev += 1;
+            let rev = state.notes_rev;
+            // Écriture différée : une seule sauvegarde une fois la frappe
+            // terminée, au lieu d'une I/O SQLite par caractère (saccades).
+            Task::perform(
+                async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    rev
+                },
+                Message::NotesCommit,
+            )
+        }
+        Message::NotesCommit(rev) => {
+            if rev != state.notes_rev {
+                return Task::none();
+            }
             let body = state.notes.text();
             let store: Arc<Store> = shared.store.clone();
             Task::perform(
                 async move {
-                    let _ =
-                        tokio::task::spawn_blocking(move || store.kv_set("notes", &body)).await;
+                    let _ = crate::core::blocking(move || store.kv_set("notes", &body)).await;
                 },
                 |_| Message::NotesSaved,
             )

@@ -59,6 +59,8 @@ pub struct State {
     pub error: Option<String>,
     pub updated: Option<String>,
     pub latency: u128,
+    /// Génération de chargement : une image ou une carte périmée est ignorée.
+    request: u64,
     /// Zoom courant (1 = carte entière rognée au cadre).
     pub zoom: f32,
     /// Point de la carte (0..1) affiché au centre du cadre.
@@ -82,6 +84,7 @@ impl Default for State {
             error: None,
             updated: None,
             latency: 0,
+            request: 0,
             zoom: MIN_ZOOM,
             center: Point::new(0.5, 0.5),
             show_names: true,
@@ -95,10 +98,10 @@ impl Default for State {
 #[derive(Debug, Clone)]
 pub enum Message {
     Refresh,
-    Loaded(api::Outcome<api::GameMap>),
-    Image(Result<Vec<u8>, String>),
+    Loaded(u64, api::Outcome<api::GameMap>),
+    Image(u64, Result<Vec<u8>, String>),
     /// Fond de carte décodé hors du thread d'interface.
-    Decoded(Result<Source, String>),
+    Decoded(u64, Result<Source, String>),
     /// Nouveau cadrage émis par la carte (glisser / molette).
     SetView { center: Point, zoom: f32 },
     /// Zoom relatif demandé par les boutons.
@@ -154,11 +157,16 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
             }
             state.busy = true;
             state.error = None;
+            state.request += 1;
+            let run = state.request;
             shared.note(Level::Net, "chargement de la carte officielle");
             let api = shared.api.clone();
-            Task::perform(api.game_map(), Message::Loaded)
+            Task::perform(api.game_map(), move |outcome| Message::Loaded(run, outcome))
         }
-        Message::Loaded(outcome) => {
+        Message::Loaded(run, outcome) => {
+            if run != state.request {
+                return Task::none();
+            }
             state.busy = false;
             state.latency = outcome.ms;
             match outcome.result {
@@ -173,7 +181,9 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                     match url {
                         Some(url) => {
                             let api = shared.api.clone();
-                            Task::perform(api.fetch_png(url, 1600), Message::Image)
+                            Task::perform(api.fetch_png(url, 1600), move |bytes| {
+                                Message::Image(run, bytes)
+                            })
                         }
                         None => Task::none(),
                     }
@@ -185,15 +195,27 @@ pub fn update(state: &mut State, message: Message, shared: &Shared) -> Task<Mess
                 }
             }
         }
-        Message::Image(Ok(bytes)) => {
-            Task::perform(async move { decode(bytes) }, Message::Decoded)
+        Message::Image(run, Ok(bytes)) => {
+            if run != state.request {
+                return Task::none();
+            }
+            // Décodage hors du runtime : aucun worker Tokio immobilisé.
+            Task::perform(crate::core::blocking(move || decode(bytes)), move |result| {
+                Message::Decoded(run, result.and_then(|decoded| decoded))
+            })
         }
-        Message::Image(Err(err)) => {
+        Message::Image(run, Err(err)) => {
+            if run != state.request {
+                return Task::none();
+            }
             shared.note(Level::Warn, format!("fond de carte: {err}"));
             state.error = Some(err);
             Task::none()
         }
-        Message::Decoded(result) => {
+        Message::Decoded(run, result) => {
+            if run != state.request {
+                return Task::none();
+            }
             match result {
                 Ok(source) => {
                     state.source = Some(source);

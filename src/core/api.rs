@@ -160,14 +160,16 @@ impl ApiClient {
     /// Statistiques BR d'un pseudo Epic (seul endpoint qui exige une clé).
     pub async fn profile(self, name: String) -> Outcome<PlayerProfile> {
         let started = Instant::now();
+        // Encodage octet par octet de l'UTF-8 : un pseudo accentué produit
+        // `%C3%A9`, pas `%E9` (qui cassait la requête).
         let encoded: String = name
             .trim()
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                    c.to_string()
+            .bytes()
+            .map(|byte| {
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.') {
+                    (byte as char).to_string()
                 } else {
-                    format!("%{:02X}", c as u32)
+                    format!("%{byte:02X}")
                 }
             })
             .collect();

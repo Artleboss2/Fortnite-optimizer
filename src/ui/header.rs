@@ -97,11 +97,20 @@ pub fn view(p: Palette, current: Page, scale: f32) -> Element<'static, Message> 
         .on_press(msg)
     };
 
+    // Seul l'espace vide déplace la fenêtre : les boutons de navigation et les
+    // contrôles de fenêtre gardent tous leurs clics.
+    let drag_zone = mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fixed(40.0)),
+    )
+    .on_press(Message::Drag);
+
     let bar = row![
         wordmark,
         Space::new().width(Length::Fixed(22.0)),
         nav,
-        Space::new().width(Length::Fill),
+        drag_zone,
         control("\u{f068}", Message::Minimize, false),
         control("\u{f2d0}", Message::Maximize, false),
         control("\u{f00d}", Message::Close, true),
@@ -109,22 +118,19 @@ pub fn view(p: Palette, current: Page, scale: f32) -> Element<'static, Message> 
     .spacing(2)
     .align_y(Alignment::Center);
 
-    mouse_area(
-        container(bar)
-            .padding([0, 14])
-            .height(Length::Fixed(56.0))
-            .width(Length::Fill)
-            .align_y(Alignment::Center)
-            .style(move |_| container::Style {
-                background: Some(p.surface().into()),
-                border: iced::Border {
-                    color: p.border(),
-                    width: 1.0,
-                    radius: 18.0.into(),
-                },
-                ..container::Style::default()
-            }),
-    )
-    .on_press(Message::Drag)
-    .into()
+    container(bar)
+        .padding([0, 14])
+        .height(Length::Fixed(56.0))
+        .width(Length::Fill)
+        .align_y(Alignment::Center)
+        .style(move |_| container::Style {
+            background: Some(p.surface().into()),
+            border: iced::Border {
+                color: p.border(),
+                width: 1.0,
+                radius: 18.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
 }

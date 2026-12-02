@@ -6,6 +6,11 @@ name: Release
 # La release est créée en BROUILLON : les deux jobs y déposent leurs artefacts
 # (Linux puis Windows), et elle n'est publiée qu'après vérification des
 # binaires des deux plateformes (magic, version, contenu).
+#
+# Chaque job contrôle ses artefacts avant de créer la release, et l'étape de
+# release ne tourne que si tous les contrôles ont réussi : une version fausse
+# (ressource Windows figée, binaire ou paquet incohérent) bloque la release au
+# lieu de partir en brouillon.
 
 on:
   push:
@@ -60,8 +65,10 @@ jobs:
           cp target/release/fort_core dist/fort_core-linux-x86_64
           ls -lh dist
 
+      - name: Verifier les artefacts Linux
+        run: bash scripts/verify-artifacts.sh "${{ steps.version.outputs.version }}"
+
       - name: Publier la release
-        if: always()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
@@ -75,7 +82,7 @@ jobs:
 
   windows:
     needs: linux
-    if: always() && needs.linux.result != 'cancelled'
+    if: needs.linux.result == 'success'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -108,8 +115,52 @@ jobs:
           Copy-Item target/release/fort_core.exe dist/fort_core-windows-x86_64.exe
           Get-ChildItem dist
 
+      - name: Verifier les artefacts Windows
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $expected = "$version.0"
+          $failed = $false
+          function Fail($message) {
+            Write-Host "::error::$message"
+            $script:failed = $true
+          }
+
+          $exe = "dist/fort_core-windows-x86_64.exe"
+          if (-not (Test-Path $exe)) {
+            Fail "binaire portable absent"
+          } else {
+            $info = (Get-Item $exe).VersionInfo
+            if (-not $info.FileVersion) {
+              Fail "aucune ressource de version dans $exe"
+            } elseif ($info.FileVersion -ne $expected) {
+              Fail "ressource de version de $exe : '$($info.FileVersion)' au lieu de '$expected'"
+            } else {
+              Write-Host "  ok  $exe : FileVersion $($info.FileVersion)"
+            }
+            if ($info.ProductVersion -ne $expected) {
+              Fail "ProductVersion de $exe : '$($info.ProductVersion)' au lieu de '$expected'"
+            }
+          }
+
+          $setup = Get-ChildItem dist -Filter *-setup.exe | Select-Object -First 1
+          if (-not $setup) {
+            Fail "installeur NSIS absent"
+          } else {
+            $setupVersion = $setup.VersionInfo.FileVersion
+            if (-not $setupVersion) {
+              Fail "aucune ressource de version dans $($setup.Name)"
+            } elseif ($setupVersion -notlike "$version*") {
+              Fail "version de $($setup.Name) : '$setupVersion' au lieu de '$version'"
+            } else {
+              Write-Host "  ok  $($setup.Name) : FileVersion $setupVersion"
+            }
+          }
+
+          if ($failed) { exit 1 }
+          Write-Host "artefacts Windows conformes a la version $expected"
+
       - name: Publier la release
-        if: always()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}

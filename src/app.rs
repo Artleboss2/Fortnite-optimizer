@@ -554,6 +554,29 @@ fn open_external(url: &str) {
     }
 }
 
+/// Réglages de fenêtre propres à la plateforme.
+///
+/// Windows : une fenêtre sans décorations garde sinon sa zone non cliente. La
+/// surface de dessin est alors décalée de quelques pixels vers le bas et la
+/// droite, et il faut viser au-dessus d'un bouton pour le cliquer. Activer
+/// `undecorated_shadow` étend la zone cliente à toute la fenêtre (`WM_NCCALCSIZE`)
+/// et réaligne enfin le dessin sur les zones de clic ; le seul effet de bord est
+/// un liseré de 1 px en haut de la fenêtre.
+fn platform_specific() -> window::settings::PlatformSpecific {
+    #[cfg(target_os = "windows")]
+    {
+        window::settings::PlatformSpecific {
+            undecorated_shadow: true,
+            ..window::settings::PlatformSpecific::default()
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        window::settings::PlatformSpecific::default()
+    }
+}
+
 pub fn run() -> iced::Result {
     let icon = window::icon::from_file_data(include_bytes!("../assets/icons/app_icon.png"), None).ok();
 
@@ -573,6 +596,7 @@ pub fn run() -> iced::Result {
             transparent: false,
             resizable: true,
             icon,
+            platform_specific: platform_specific(),
             ..window::Settings::default()
         })
         .subscription(App::subscription)

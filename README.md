@@ -34,6 +34,23 @@ Prérequis Linux : pilotes Vulkan ou OpenGL, `libxkbcommon`, `libwayland`/X11.
 Windows : MSVC Build Tools (ou toolchain GNU) ; aucune dépendance VC++ externe
 n'est requise pour l'exécution.
 
+## Installation depuis les releases
+
+| Plateforme | Fichier | Commande |
+| --- | --- | --- |
+| Windows | `fort_core_<version>_x64-setup.exe` | double-clic (installeur NSIS) |
+| Windows | `fort_core-windows-x86_64.exe` | portable, aucun installation |
+| Debian / Ubuntu | `fort_core_<version>_amd64.deb` | `sudo apt install ./fort_core_<version>_amd64.deb` |
+| Linux (AppImage) | `FORT_CORE-<version>-x86_64.AppImage` | `chmod +x` puis double-clic |
+
+Une AppImage n'a jamais le droit d'exécution après un téléchargement : sans
+`chmod +x`, le double-clic ne fait rien. Si FUSE n'est pas installé (Ubuntu
+24.04 et suivantes), lancer l'AppImage avec `--appimage-extract-and-run`.
+
+Le bouton PARAMETRES > MISES A JOUR > INSTALLER ET REDEMARRER utilise ces mêmes
+fichiers : remplacement du binaire portable, installeur silencieux dans un
+dossier protégé, AppImage relancée en mode extraction quand FUSE manque.
+
 ## Installeurs
 
 ```bash

@@ -577,6 +577,20 @@ fn platform_specific() -> window::settings::PlatformSpecific {
     }
 }
 
+/// Garde-fou du correctif de décalage : le réglage n'existe que sous Windows,
+/// ce test n'est donc compilé et exécuté que par la CI Windows (`ci.yml`).
+#[cfg(all(test, target_os = "windows"))]
+mod windows_tests {
+    #[test]
+    fn undecorated_shadow_est_actif() {
+        assert!(
+            super::platform_specific().undecorated_shadow,
+            "undecorated_shadow doit rester actif, sinon le dessin est de nouveau \
+             decale par rapport aux zones de clic"
+        );
+    }
+}
+
 pub fn run() -> iced::Result {
     let icon = window::icon::from_file_data(include_bytes!("../assets/icons/app_icon.png"), None).ok();
 

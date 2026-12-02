@@ -13,7 +13,7 @@
 name = "fort_core"
 product-name = "FORT_CORE"
 identifier = "com.artleboss.fortcore"
-version = "1.2.4"
+version = "1.2.5"
 description = "Poste de commandement Fortnite : tracker, boutique, optimisation INI, entraînement."
 long-description = """
 FORT_CORE regroupe le suivi de statistiques Fortnite, la boutique du jour,
@@ -42,6 +42,23 @@ icons = [
 resources = [
     "assets/fonts/OFL-Poppins.txt",
     "packager.toml",
+]
+
+# Dépendances du paquet Debian. Le binaire ne lie que libc/libm/libgcc : X11,
+# Wayland, xkbcommon et Vulkan sont chargés à l'exécution (dlopen). Sans ces
+# `Depends`, `dpkg -i` réussissait puis l'application ne démarrait pas.
+[deb]
+depends = [
+    "libc6",
+    "libgcc-s1",
+    "libxkbcommon0",
+    "libxkbcommon-x11-0",
+    "libwayland-client0",
+    "libx11-6",
+    "libxi6",
+    "libxcursor1",
+    "libxrandr2",
+    "libvulkan1",
 ]
 
 # Tableau de tables : doit rester EN DERNIER. En TOML, toute clé placée après

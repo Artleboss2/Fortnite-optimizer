@@ -1,0 +1,57 @@
+name: CI
+
+# Compilation et tests des deux plateformes sur chaque push et chaque PR.
+#
+# Le job Windows tourne sur un vrai runner Windows : c'est le seul endroit où
+# le code `#[cfg(target_os = "windows")]` de `src/app.rs` (réglage
+# `undecorated_shadow` qui réaligne le dessin sur les zones de clic) est
+# compilé et testé. Une régression de ce correctif casse donc la CI avant
+# toute release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dépendances système
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev \
+            libxi-dev libxcursor-dev libxrandr-dev libvulkan-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilation (toutes les cibles)
+        run: cargo check --all-targets --locked
+
+      - name: Tests
+        run: cargo test --locked
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Compilation (toutes les cibles)
+        run: cargo check --all-targets --locked
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Compilation release
+        run: cargo build --release --locked

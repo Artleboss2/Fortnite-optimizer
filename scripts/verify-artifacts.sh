@@ -55,6 +55,7 @@ ok "$(basename "$deb"): version $deb_version, binaire identique au binaire auton
 appimages=("$DIST"/*.AppImage)
 [ "${#appimages[@]}" -eq 1 ] || fail "attendu 1 .AppImage dans $DIST, trouve ${#appimages[@]}"
 appimage="${appimages[0]}"
+[ -x "$appimage" ] || fail "l'AppImage n'est pas executable (chmod +x)"
 case "$(basename "$appimage")" in
     *"$VERSION"*) ;;
     *) fail "le nom de l'AppImage ne porte pas la version $VERSION" ;;

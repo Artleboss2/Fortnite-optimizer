@@ -3,14 +3,16 @@ name: Release
 # Construit la release sur push de main contenant [release] (ou manuellement).
 # Le GITHUB_TOKEN du dépôt est utilisé : aucun secret supplémentaire n'est requis.
 #
-# La release est créée en BROUILLON : les deux jobs y déposent leurs artefacts
-# (Linux puis Windows), et elle n'est publiée qu'après vérification des
-# binaires des deux plateformes (magic, version, contenu).
+# Ordre strict, sans brouillon :
+#   1. linux   : compile, empaquette (deb, AppImage) et vérifie ses artefacts ;
+#   2. windows : compile, empaquette (NSIS) et vérifie ses artefacts ;
+#   3. publish : télécharge les artefacts vérifiés des deux jobs et crée la
+#                release PUBLIÉE avec l'ensemble des fichiers.
 #
-# Chaque job contrôle ses artefacts avant de créer la release, et l'étape de
-# release ne tourne que si tous les contrôles ont réussi : une version fausse
-# (ressource Windows figée, binaire ou paquet incohérent) bloque la release au
-# lieu de partir en brouillon.
+# Aucune release n'est créée avant l'étape 3 : si un contrôle échoue, les jobs
+# suivants ne démarrent pas et rien n'est publié (pas de brouillon orphelin).
+# L'étape 3 revalide les artefacts Linux reçus, pour publier exactement les
+# octets qui ont passé les contrôles.
 
 on:
   push:
@@ -24,6 +26,8 @@ jobs:
   linux:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -68,17 +72,12 @@ jobs:
       - name: Verifier les artefacts Linux
         run: bash scripts/verify-artifacts.sh "${{ steps.version.outputs.version }}"
 
-      - name: Publier la release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: FORT_CORE ${{ steps.version.outputs.version }}
-          body_path: RELEASE_NOTES.md
-          draft: true
-          prerelease: false
-          make_latest: true
-          fail_on_unmatched_files: false
-          files: dist/*
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
 
   windows:
     needs: linux
@@ -160,14 +159,54 @@ jobs:
           if ($failed) { exit 1 }
           Write-Host "artefacts Windows conformes a la version $expected"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [linux, windows]
+    if: needs.linux.result == 'success' && needs.windows.result == 'success'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: release/linux
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: release/windows
+
+      - name: Dépendances de vérification
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg file
+
+      - name: Verifier les artefacts sur le point de publication
+        run: |
+          set -euo pipefail
+          chmod +x release/linux/*.AppImage
+          DIST="$PWD/release/linux" bash scripts/verify-artifacts.sh
+          test -s release/windows/fort_core-windows-x86_64.exe
+          test -n "$(find release/windows -maxdepth 1 -name '*-setup.exe' -print -quit)"
+          ls -lh release/linux release/windows
+
       - name: Publier la release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: FORT_CORE ${{ steps.version.outputs.version }}
+          tag_name: v${{ needs.linux.outputs.version }}
+          name: FORT_CORE ${{ needs.linux.outputs.version }}
           body_path: RELEASE_NOTES.md
-          draft: true
+          draft: false
           prerelease: false
           make_latest: true
-          fail_on_unmatched_files: false
-          files: dist/*
+          fail_on_unmatched_files: true
+          files: |
+            release/linux/*
+            release/windows/*

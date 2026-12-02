@@ -15,6 +15,13 @@ mod theme;
 mod ui;
 
 fn main() -> iced::Result {
+    // `--version` : lu par le workflow de release pour comparer la version du
+    // binaire à celle du paquet avant de créer une release.
+    if std::env::args().skip(1).any(|arg| arg == "--version" || arg == "-V") {
+        println!("fort_core {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+
     // Rendu hors écran (développement seulement) : `--snapshot`.
     #[cfg(feature = "snapshot")]
     if std::env::args().skip(1).any(|arg| arg == "--snapshot") {

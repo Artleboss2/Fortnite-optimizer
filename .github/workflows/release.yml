@@ -191,7 +191,12 @@ jobs:
       - name: Verifier les artefacts sur le point de publication
         run: |
           set -euo pipefail
+          # upload-artifact archive en zip : tous les fichiers reviennent en 644.
+          # Les droits d'exécution du build ont été contrôlés par le job Linux ;
+          # on les rétablit pour revalider les mêmes octets ici.
+          chmod +x release/linux/fort_core-linux-x86_64
           chmod +x release/linux/*.AppImage
+          ls -l release/linux
           DIST="$PWD/release/linux" bash scripts/verify-artifacts.sh
           test -s release/windows/fort_core-windows-x86_64.exe
           test -n "$(find release/windows -maxdepth 1 -name '*-setup.exe' -print -quit)"

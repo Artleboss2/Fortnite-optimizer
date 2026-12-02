@@ -6,9 +6,18 @@
 //!
 //! Aucune donnée n'est écrite hors du répertoire temporaire avant que le
 //! binaire téléchargé ne soit complet et vérifié (taille + en-tête exécutable).
+//!
+//! Installation :
+//! - Windows : remplacement différé du binaire portable via un script `cmd`
+//!   écrit sur disque (aucun échappement de ligne de commande), ou installeur
+//!   NSIS silencieux quand le dossier d'installation est protégé (Program Files).
+//! - Linux : remplacement du fichier réellement exécuté s'il est inscriptible ;
+//!   sinon (paquet `.deb` dans `/usr/bin`) l'AppImage est posée dans le dossier
+//!   de données de l'utilisateur — jamais d'écriture système sans élévation.
+//!   Sans FUSE (Ubuntu 24.04), l'AppImage est relancée en mode extraction.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -32,7 +41,12 @@ pub struct Release {
     pub page: String,
     pub notes: String,
     pub published_at: String,
+    /// Binaire principal de la plateforme (portable, AppImage, `.deb`).
     pub asset: Option<Asset>,
+    /// Installeur officiel de la release (NSIS sous Windows), s'il existe.
+    /// Seul le remplacement Windows s'en sert ; la sélection Linux le laisse vide.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub installer: Option<Asset>,
 }
 
 impl Release {
@@ -145,52 +159,50 @@ pub async fn check(current: &str) -> Result<Option<Release>, String> {
         return Ok(None);
     }
 
-    let asset = pick_asset(&release.assets).cloned().map(GithubAsset::into_asset);
+    let (asset, installer) = pick_assets(&release.assets);
     Ok(Some(Release {
         tag: release.tag_name,
         page: release.html_url,
         notes: release.body.unwrap_or_default(),
         published_at: release.published_at.unwrap_or_default(),
-        asset,
+        asset: asset.cloned().map(GithubAsset::into_asset),
+        installer: installer.cloned().map(GithubAsset::into_asset),
     }))
 }
 
-/// Choisit le binaire adapté à la plateforme courante.
-fn pick_asset(assets: &[GithubAsset]) -> Option<&GithubAsset> {
+/// Choisit le binaire adapté à la plateforme courante, et l'installeur s'il
+/// existe (Windows uniquement).
+fn pick_assets(assets: &[GithubAsset]) -> (Option<&GithubAsset>, Option<&GithubAsset>) {
     let matches = |asset: &GithubAsset, suffix: &str| asset.name.ends_with(suffix);
 
     #[cfg(windows)]
     {
-        // Binaire portable d'abord : remplacement direct, sans installeur.
-        assets
+        let installer = assets
             .iter()
-            .find(|a| matches(a, ".exe") && !a.name.contains("setup"))
-            .or_else(|| assets.iter().find(|a| matches(a, "-setup.exe")))
+            .find(|a| matches(a, ".exe") && a.name.contains("setup"));
+        // Binaire portable d'abord : remplacement direct, sans installeur.
+        let portable = assets
+            .iter()
+            .find(|a| matches(a, ".exe") && !a.name.contains("setup"));
+        (portable.or(installer), installer)
     }
     #[cfg(not(windows))]
     {
-        assets
+        let portable = assets
             .iter()
             .find(|a| matches(a, ".AppImage"))
             .or_else(|| assets.iter().find(|a| a.name.ends_with("-linux-x86_64")))
-            .or_else(|| assets.iter().find(|a| matches(a, ".deb")))
+            .or_else(|| assets.iter().find(|a| matches(a, ".deb")));
+        (portable, None)
     }
 }
 
-/// Télécharge puis installe la release. En cas de succès, l'application doit
-/// se fermer : le nouveau binaire (ou l'installeur) prend le relais.
-pub async fn install(release: &Release) -> Result<String, String> {
-    let asset = release
-        .asset
-        .as_ref()
-        .ok_or_else(|| "aucun binaire compatible dans cette release".to_string())?;
-
+/// Télécharge un asset et vérifie qu'il ressemble à un exécutable complet.
+async fn download(asset: &Asset) -> Result<Vec<u8>, String> {
     let http = client()?;
-    let request = http
+    let response = http
         .get(&asset.url)
-        .header("Accept", "application/octet-stream");
-
-    let response = request
+        .header("Accept", "application/octet-stream")
         .send()
         .await
         .map_err(|e| format!("téléchargement: {e}"))?;
@@ -212,12 +224,52 @@ pub async fn install(release: &Release) -> Result<String, String> {
     if !looks_executable(&bytes) {
         return Err("le fichier téléchargé n'est pas un exécutable valide".into());
     }
+    Ok(bytes.to_vec())
+}
 
+/// Écrit le téléchargement dans le dossier temporaire, sous son nom d'origine.
+fn stage(bytes: &[u8], name: &str) -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join("fort_core_update");
     fs::create_dir_all(&dir).map_err(|e| format!("dossier temporaire: {e}"))?;
-    let downloaded = dir.join(&asset.name);
-    fs::write(&downloaded, &bytes).map_err(|e| format!("écriture: {e}"))?;
+    let path = dir.join(name);
+    if path.exists() {
+        let _ = fs::remove_file(&path);
+    }
+    fs::write(&path, bytes).map_err(|e| format!("écriture: {e}"))?;
+    Ok(path)
+}
 
+/// Télécharge puis installe la release. En cas de succès, l'application doit
+/// se fermer : le nouveau binaire (ou l'installeur) prend le relais.
+pub async fn install(release: &Release) -> Result<String, String> {
+    let asset = release
+        .asset
+        .as_ref()
+        .ok_or_else(|| "aucun binaire compatible dans cette release".to_string())?;
+
+    // Windows : dans un dossier protégé (Program Files), l'exécutable ne peut
+    // pas être remplacé sans élévation. L'installeur officiel, lui, gère son
+    // propre dossier : on le lance silencieusement et il reprend la main.
+    #[cfg(windows)]
+    if let Some(installer) = &release.installer {
+        let current = std::env::current_exe().map_err(|e| format!("chemin exe: {e}"))?;
+        let dir = current.parent().unwrap_or_else(|| Path::new("."));
+        if !dir_writable(dir) {
+            let bytes = download(installer).await?;
+            let path = stage(&bytes, &installer.name)?;
+            std::process::Command::new(&path)
+                .arg("/S")
+                .spawn()
+                .map_err(|e| format!("lancement de l'installeur: {e}"))?;
+            return Ok(format!(
+                "installeur {} lancé dans un dossier protégé — fermeture de l'application",
+                installer.name
+            ));
+        }
+    }
+
+    let bytes = download(asset).await?;
+    let downloaded = stage(&bytes, &asset.name)?;
     apply(&downloaded, &asset.name)
 }
 
@@ -226,15 +278,42 @@ fn looks_executable(bytes: &[u8]) -> bool {
     bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"MZ")
 }
 
+/// Le dossier accepte-t-il une écriture ? (Program Files et `/usr/bin` non.)
+fn dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(".fort_core_write_probe");
+    let writable = fs::write(&probe, b"").is_ok();
+    let _ = fs::remove_file(&probe);
+    writable
+}
+
 #[cfg(unix)]
-fn apply(downloaded: &PathBuf, _name: &str) -> Result<String, String> {
+fn apply(downloaded: &Path, name: &str) -> Result<String, String> {
     use std::os::unix::fs::PermissionsExt;
 
-    // AppImage : la variable APPIMAGE pointe le fichier réellement exécuté.
-    let target = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_exe().ok())
-        .ok_or_else(|| "chemin de l'exécutable introuvable".to_string())?;
+    let is_appimage = name.ends_with(".AppImage");
+
+    // Cible : le fichier réellement exécuté (AppImage via `$APPIMAGE`, binaire
+    // autonome via `current_exe`), à condition qu'il soit inscriptible.
+    let mut in_place = true;
+    let target = match std::env::var_os("APPIMAGE").map(PathBuf::from) {
+        Some(path) => path,
+        None => {
+            let current = std::env::current_exe()
+                .map_err(|e| format!("chemin de l'exécutable: {e}"))?;
+            let parent = current.parent().unwrap_or_else(|| Path::new("."));
+            if dir_writable(parent) {
+                current
+            } else {
+                // Installation système (`.deb` dans /usr/bin) : jamais d'écriture
+                // sans élévation. L'AppImage va dans les données utilisateur.
+                in_place = false;
+                let dir = crate::core::config_manager::data_dir().join("updates");
+                fs::create_dir_all(&dir)
+                    .map_err(|e| format!("dossier des mises à jour: {e}"))?;
+                dir.join(name)
+            }
+        }
+    };
 
     let staged = target.with_extension("update");
     fs::copy(downloaded, &staged).map_err(|e| format!("copie: {e}"))?;
@@ -247,37 +326,82 @@ fn apply(downloaded: &PathBuf, _name: &str) -> Result<String, String> {
     // Renommer par-dessus un binaire en cours d'exécution est autorisé sur Unix.
     fs::rename(&staged, &target).map_err(|e| format!("remplacement: {e}"))?;
 
-    let _ = std::process::Command::new(&target).spawn();
-    Ok(format!(
-        "installé dans {} — redémarrage",
-        target.display()
-    ))
+    // Sans FUSE (Ubuntu 24.04, conteneurs), le runtime AppImage sait s'extraire
+    // dans le dossier temporaire avant de démarrer : l'application revient.
+    let mut command = std::process::Command::new(&target);
+    if is_appimage && !fuse_available() {
+        command.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+    }
+    let _ = command.spawn();
+
+    if in_place {
+        Ok(format!("installé dans {} — redémarrage", target.display()))
+    } else {
+        Ok(format!(
+            "installation système protégée : nouvelle version posée dans {} et lancée — redémarrage",
+            target.display()
+        ))
+    }
+}
+
+/// Vrai si le montage FUSE est utilisable (périphérique + `fusermount[3]`).
+#[cfg(unix)]
+fn fuse_available() -> bool {
+    if !Path::new("/dev/fuse").exists() {
+        return false;
+    }
+    std::env::var_os("PATH")
+        .map(|paths| {
+            std::env::split_paths(&paths).any(|dir| {
+                dir.join("fusermount").is_file() || dir.join("fusermount3").is_file()
+            })
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(windows)]
-fn apply(downloaded: &PathBuf, name: &str) -> Result<String, String> {
-    let current = std::env::current_exe().map_err(|e| format!("chemin exe: {e}"))?;
+fn apply(downloaded: &Path, _name: &str) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
 
-    if name.contains("setup") {
-        std::process::Command::new(downloaded)
-            .arg("/S")
-            .spawn()
-            .map_err(|e| format!("lancement de l'installeur: {e}"))?;
-        return Ok("installeur NSIS lancé — fermeture de l'application".into());
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let current = std::env::current_exe().map_err(|e| format!("chemin exe: {e}"))?;
+    let dir = current.parent().unwrap_or_else(|| Path::new("."));
+    if !dir_writable(dir) {
+        return Err(
+            "dossier d'installation protégé : relance l'installeur de la release".into(),
+        );
     }
 
-    // Remplacement différé : Windows verrouille l'exécutable en cours.
+    // Windows verrouille l'exécutable en cours : un script écrit sur disque
+    // attend la fermeture, remplace le binaire puis relance. Un fichier évite
+    // tout échappement de ligne de commande (les anciens guillemets imbriqués
+    // passés à `cmd /C start` ne s'exécutaient pas).
     let old = current.with_extension("old.exe");
+    let helper = downloaded.with_file_name("apply-update.cmd");
     let script = format!(
-        "/C timeout /t 2 /nobreak >NUL & move /Y \"{}\" \"{}\" >NUL & move /Y \"{}\" \"{}\" >NUL & start \"\" \"{}\"",
-        current.display(),
-        old.display(),
-        downloaded.display(),
-        current.display(),
-        current.display()
+        "@echo off\r\n\
+         setlocal\r\n\
+         set /a tries=0\r\n\
+         :wait\r\n\
+         set /a tries+=1\r\n\
+         if %tries% gtr 40 exit /b 1\r\n\
+         timeout /t 1 /nobreak >NUL\r\n\
+         if exist \"{current}\" move /Y \"{current}\" \"{old}\" >NUL 2>&1\r\n\
+         move /Y \"{downloaded}\" \"{current}\" >NUL 2>&1\r\n\
+         if errorlevel 1 goto wait\r\n\
+         start \"\" \"{current}\"\r\n\
+         exit /b 0\r\n",
+        current = current.display(),
+        old = old.display(),
+        downloaded = downloaded.display(),
     );
+    fs::write(&helper, script).map_err(|e| format!("script de mise à jour: {e}"))?;
+
     std::process::Command::new("cmd")
-        .args(["/C", "start", "", "/MIN", "cmd", &script])
+        .arg("/C")
+        .arg(&helper)
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("script de mise à jour: {e}"))?;
 

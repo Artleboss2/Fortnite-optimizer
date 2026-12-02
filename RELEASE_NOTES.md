@@ -1,45 +1,58 @@
-## FORT_CORE 1.2.4 — correctifs de stabilité et de réactivité
+## FORT_CORE 1.2.5 — clics réalignés sous Windows et installation réparée
 
-Cette version corrige les bugs de comportement signalés : réponses réseau
-périmées, hub qui restait bloqué, clics perdus dans l'en-tête et saccades de
-saisie.
+Cette version corrige le décalage entre le dessin et les zones cliquables sous
+Windows, et répare l'installation depuis les releases (paquet Debian, AppImage
+et bouton d'installation intégré).
 
-### Affichage et interaction
+### Fenêtre et interaction (Windows)
 
-- **En-tête** : seul l'espace vide déplace la fenêtre. Un clic sur la
-  navigation ou sur réduire/agrandir/fermer ne peut plus lancer un déplacement
-  de fenêtre et perdre le clic.
-- Carte, boutique et vignettes restent découpées à la taille exacte de leur
-  cadre (correctif 1.2.3 conservé) : aucun débordement, aucune image décalée.
+- **Décalage corrigé** : la fenêtre sans décorations gardait une zone non
+  cliente sous Windows, ce qui dessinait l'interface quelques pixels plus bas et
+  à droite des zones de clic (il fallait viser au-dessus d'un bouton). Le
+  réglage `undecorated_shadow` étend désormais la zone cliente à toute la
+  fenêtre : le dessin et les clics coïncident. Seul effet de bord connu : un
+  liseré de 1 px en haut de la fenêtre.
+- Un test dédié vérifie ce réglage sur un vrai runner Windows (voir plus bas) :
+  il ne peut plus être retiré par inadvertance.
 
-### Réseau et état
+### Installation depuis les releases
 
-- **Hub bloqué** : la synchronisation statut → composants → boutique → profil
-  → actus ne peut plus s'arrêter en cours de route quand aucun pseudo Epic
-  n'est renseigné. Profil et actus sont chargés en parallèle, l'état
-  « SYNCHRONISATION… » se termine toujours.
-- **Aucune réponse périmée** : hub (statut, boutique, vignettes), carte
-  (points d'intérêt et fond) et tracker (recherche, comparateur) portent une
-  génération. Une réponse d'un cycle précédent est ignorée au lieu d'écraser
-  les données courantes (plus de fond de carte d'une carte précédente sous de
-  nouveaux repères).
-- **Pseudo accentué** : l'encodage UTF-8 de l'URL de statistiques est correct
-  (`%C3%A9` et non `%E9`) ; les pseudos non ASCII ne sont plus rejetés.
+- **Paquet Debian** : le paquet ne déclarait aucune dépendance ; `dpkg -i`
+  réussissait puis l'application ne démarrait pas faute de `libxkbcommon`,
+  `libwayland`, X11 ou Vulkan. Les `Depends` et `Recommends` sont maintenant
+  déclarés : `sudo apt install ./fort_core_1.2.5_amd64.deb` installe ce qu'il
+  faut.
+- **AppImage** : le fichier est livré exécutable, et le cas « pas de FUSE »
+  (Ubuntu 24.04 et suivantes) est couvert : `--appimage-extract-and-run`
+  documenté, et utilisé automatiquement par la mise à jour intégrée.
+- **Bouton INSTALLER ET REDEMARRER** : il n'écrase plus le binaire système.
+  - Linux : remplacement du fichier réellement exécuté s'il est inscriptible ;
+    pour une installation `.deb` (donc `/usr/bin`, protégé), la nouvelle
+    AppImage est posée dans `~/.local/share/fort_core/updates` et lancée, sans
+    élévation de privilèges.
+  - Windows : le remplacement différé passe par un script écrit sur disque
+    (l'ancienne ligne de commande imbriquée ne s'exécutait pas). Dans un dossier
+    protégé, l'installeur NSIS officiel est lancé en silencieux.
 
-### Réactivité
+### Chaîne de release
 
-- Décodage des images (fond de carte, vignettes) hors du runtime réseau : plus
-  de worker Tokio immobilisé, donc plus de gel de chargement.
-- Notes et journal d'entraînement : une seule écriture SQLite 500 ms après la
-  dernière frappe, au lieu d'une écriture par caractère.
+- La release n'est créée qu'après les vérifications Linux **et** Windows : les
+  deux jobs déposent leurs artefacts, un troisième job les retélécharge, les
+  revalide, puis publie. Plus aucun brouillon n'est créé, donc plus de
+  brouillon orphelin quand un contrôle échoue.
+- Nouvelle CI (`ci.yml`) : compilation de toutes les cibles et tests sur Linux
+  et sur un runner Windows natif, plus compilation release Windows. C'est la
+  CI qui valide le correctif de décalage.
 
 ### Vérifications
 
-- `cargo check --all-targets` : aucune erreur, aucun avertissement.
-- `cargo test` : 5 tests réussis (résolution INI, comparaison de versions,
-  cadrage de la carte).
-- Les six pages ont été rendues hors écran en 1280 × 800, plus une vue de carte
-  zoomée ; l'en-tête et le cadrage de la carte ont été contrôlés sur capture.
-- Binaires Linux (AppImage, `.deb`, exécutable) et Windows (portable, setup)
-  contrôlés après compilation : format, version 1.2.4 et fonctionnalités
-  attendues présentes.
+- `cargo check --all-targets --locked` : aucune erreur, aucun avertissement.
+- `cargo test` : 5 tests Linux réussis (le test Windows du réglage
+  `undecorated_shadow` est compilé et exécuté par la CI Windows).
+- Paquet Debian construit localement puis contrôlé : champs `Depends` et
+  `Recommends` présents, binaire identique au binaire autonome.
+- `scripts/verify-artifacts.sh` vérifie en plus que l'AppImage est exécutable.
+- Le rendu Windows réel et les clics n'ont pas pu être observés dans
+  l'environnement de développement (pas de bureau Windows) : le réglage est
+  compilé, testé et embarqué, la vérification visuelle reste à faire au premier
+  lancement.

@@ -1,3 +1,55 @@
+## FORT_CORE 1.2.6 — la mise à jour remplace enfin le bon binaire
+
+Cette version corrige le bouton **INSTALLER ET REDÉMARRER** : après une mise à
+jour, c'était toujours l'ancienne version qui se relançait, en particulier pour
+une installation par paquet Debian.
+
+### Cause
+
+L'installateur déposait la nouvelle version dans
+`~/.local/share/fort_core/updates/` au lieu de remplacer le binaire réellement
+lancé. Rien ne relance ce fichier : au démarrage suivant, l'ancien binaire de
+`/usr/bin` (ou l'AppImage d'origine) repartait, et la mise à jour semblait
+n'avoir servi à rien. Le chemin Windows, jamais exécuté pour de vrai, empilait
+en plus un script `.cmd` et une boucle `timeout` qui ne fonctionne pas sans
+console.
+
+### Nouvelle règle, unique
+
+- **Une seule cible : le fichier depuis lequel on a été lancé.** Une copie
+  ailleurs n'est jamais relancée, donc il n'y en a plus.
+- **Linux, binaire inscriptible (AppImage ou portable)** : copie voisine puis
+  `rename` atomique par-dessus l'exécutable en cours (autorisé sous Unix) ;
+  l'AppImage est relancée avec `APPIMAGE_EXTRACT_AND_RUN=1`, ce qui couvre les
+  systèmes sans FUSE. La sonde `/dev/fuse` et `fusermount` disparaissent.
+- **Linux, paquet Debian** (`/usr/bin`, protégé) : le `.deb` téléchargé est
+  installé par `pkexec dpkg -i`, c'est-à-dire par le propriétaire légitime du
+  fichier, sans script intermédiaire. Sans polkit, le message d'erreur donne la
+  commande exacte à lancer (`sudo apt install <chemin du .deb>`).
+- **Windows** : l'exécutable en cours est renommé en `*.old.exe` (autorisé par
+  Windows), le nouveau prend sa place, et l'ancien nom est restauré si la
+  seconde étape échoue. L'installeur NSIS silencieux n'est utilisé que si le
+  dossier est protégé. Le script `.cmd` et la boucle `timeout` sont supprimés.
+
+### Vérifications
+
+- `cargo check --all-targets --locked` et `cargo test --locked` sous Linux.
+- Compilation et tests de la cible Windows (`x86_64-pc-windows-gnu`) : le
+  chemin Windows compile, y compris ses tests.
+- La chaîne de release refuse de publier avant que les contrôles Linux **et**
+  Windows aient réussi : version du binaire et du paquet, contenu du `.deb`,
+  AppImage exécutable et identique au binaire, ressources de version des
+exécutables Windows.
+
+### Important pour les installations Debian
+
+L'installateur défectueux est celui de la 1.2.5 : une installation en 1.2.5 ne
+peut pas se corriger elle-même. Installez cette 1.2.6 une dernière fois à la
+main (`sudo apt install ./fort_core_1.2.6_amd64.deb`) ; ensuite, les mises à
+jour suivantes se feront depuis l'application.
+
+---
+
 ## FORT_CORE 1.2.5 — clics réalignés sous Windows et installation réparée
 
 Cette version corrige le décalage entre le dessin et les zones cliquables sous
